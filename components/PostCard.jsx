@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons'
 
 import ThemedText from './ThemedText'
 import PostOptionsMenu from './PostOptionsMenu'
-import { DEFAULT_AVATAR, fixLocalhostUrl } from '../lib/api'
+import { DEFAULT_AVATAR } from '../lib/data'
+import { useUser } from '../hooks/useUser'
 
 export const TYPE_THEME = {
     lost: { accent: '#F28C28', soft: '#FFF3E6', label: 'LOST' },
@@ -29,13 +30,13 @@ const formatTime = (dateString) => {
 // Turn a post from the API into what the card shows
 export const formatPost = (post) => ({
     ...post,
-    id: post._id,
+    id: post.id,
     user: (post.user || '').replace(/\s+/g, ' ').trim(),
-    time: formatTime(post.createdAt),
+    time: formatTime(post.created_at),
     location: post.location || 'Not specified',
     description: post.description || 'No description',
-    avatar: fixLocalhostUrl(post.userId?.profilePic || post.avatar) || DEFAULT_AVATAR,
-    image: fixLocalhostUrl(post.imageUrl) || null,
+    avatar: post.avatar || DEFAULT_AVATAR,
+    image: post.imageUrl || null,
 })
 
 const Detail = ({ icon, children, lines = 1 }) => (
@@ -46,6 +47,7 @@ const Detail = ({ icon, children, lines = 1 }) => (
 )
 
 const PostCard = ({ item, onDeleted, onViewContact, style }) => {
+    const { user } = useUser()
     const theme = TYPE_THEME[item.type] || TYPE_THEME.lost
 
     return (
@@ -57,7 +59,7 @@ const PostCard = ({ item, onDeleted, onViewContact, style }) => {
                     <ThemedText style={styles.userName} numberOfLines={1}>{item.user}</ThemedText>
                     <ThemedText style={styles.timestamp}>{item.time}</ThemedText>
                 </View>
-                <PostOptionsMenu postId={item.id} onPostDeleted={onDeleted} />
+                {user?.id === item.user_id && <PostOptionsMenu postId={item.id} onPostDeleted={onDeleted} />}
             </View>
 
             {/* Photo with LOST / FOUND badge */}

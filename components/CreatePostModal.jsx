@@ -12,10 +12,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system/legacy';
-import axios from 'axios';
 import ThemedText from './ThemedText';
-import { API_URL } from '../lib/api';
+import { supabase } from '../lib/supabase';
+import { uploadImage, removeImage } from '../lib/data';
 import { useUser } from '../hooks/useUser'; 
 
 // --- COLOR CONSTANTS ---
@@ -30,7 +29,7 @@ const COLORS = {
 };
 
 const CreatePostModal = ({ visible, onClose, onPostCreated }) => {
-  const { user } = useUser();
+  const { user, notifyPostsChanged } = useUser();
   // Form State
   const [itemCategory, setItemCategory] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -53,7 +52,7 @@ const CreatePostModal = ({ visible, onClose, onPostCreated }) => {
       if (result && !result.canceled && result.assets && result.assets.length > 0) {
         const imageUri = result.assets[0]?.uri;
         if (imageUri) {
-          setImage(imageUri);
+          setImage(result.assets[0]);
         }
       }
     } catch (error) {
@@ -76,27 +75,9 @@ const CreatePostModal = ({ visible, onClose, onPostCreated }) => {
 
     setLoading(true);
 
+    let imagePath = null;
     try {
-      // Create full name from user's firstName and lastName
-      const userName = `${user.firstName} ${user.lastName}`;
-
-      let imageUrl = null;
-      
-      // Convert image to base64 if selected
-      if (image) {
-        try {
-          const base64 = await FileSystem.readAsStringAsync(image, {
-            encoding: FileSystem.EncodingType.Base64,
-          });
-          imageUrl = `data:image/jpeg;base64,${base64}`;
-        } catch (error) {
-          console.error('Error converting image to base64:', error);
-          Alert.alert('Error', 'Failed to process image');
-          setLoading(false);
-          return;
-        }
-      }
-
+      if (image) imagePath = await uploadImage('post-images', user.id, image);
       const payload = {
         type: postType,
         item: itemCategory,
@@ -104,20 +85,18 @@ const CreatePostModal = ({ visible, onClose, onPostCreated }) => {
         messenger: messengerUsername,
         location: location,
         description: description,
-        imageUrl: imageUrl,
-        user: userName,
-        userId: user.id,
-        avatar: user.profilePic || undefined,
+        image_path: imagePath,
       };
-
-      const response = await axios.post(`${API_URL}/posts/create`, payload);
-
-      if (response.status === 201) {
+      const { data, error } = await supabase.from('posts').insert(payload).select().single();
+      if (error) throw error;
+      imagePath = null;
+      notifyPostsChanged();
+      {
         Alert.alert("Success", "Post created successfully!");
         
         // Notify parent component of new post
         if (onPostCreated) {
-          onPostCreated(response.data.post);
+          onPostCreated(data);
         }
 
         // Reset Form
@@ -131,8 +110,9 @@ const CreatePostModal = ({ visible, onClose, onPostCreated }) => {
         onClose();
       }
     } catch (error) {
+      await removeImage('post-images', imagePath);
       console.error("Error creating post:", error);
-      Alert.alert("Error", error.response?.data?.message || "Failed to create post");
+      Alert.alert("Error", error.message || "Failed to create post");
     } finally {
       setLoading(false);
     }
@@ -168,7 +148,7 @@ const CreatePostModal = ({ visible, onClose, onPostCreated }) => {
               <ThemedText style={styles.userName}>
                 {user ? `${user.firstName} ${user.lastName}` : 'User'}
               </ThemedText>
-              <ThemedText style={styles.userRole}>Public</ThemedText>
+              <ThemedText style={styles.userRole}>CVSU community</ThemedText>
             </View>
           </View>
 
@@ -258,7 +238,7 @@ const CreatePostModal = ({ visible, onClose, onPostCreated }) => {
             {/* Image Preview */}
             {image && (
                 <View style={styles.imagePreviewContainer}>
-                    <Image source={{ uri: image }} style={styles.imagePreview} />
+                    <Image source={{ uri: image.uri }} style={styles.imagePreview} />
                     <TouchableOpacity 
                         style={styles.removeImageBtn} 
                         onPress={() => setImage(null)}

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { StyleSheet, Image, View, Alert, TouchableOpacity, ScrollView, Modal, ActivityIndicator, RefreshControl } from 'react-native'
-import axios from 'axios'
 import { Ionicons } from '@expo/vector-icons'
 import { useRouter, useFocusEffect } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
@@ -12,7 +11,8 @@ import ThemedButton from '../../components/ThemedButton'
 import ThemedCard from '../../components/ThemedCard'
 import ThemedTextInput from '../../components/ThemedTextInput'
 import { useUser } from '../../hooks/useUser'
-import { API_URL, DEFAULT_AVATAR, fixLocalhostUrl } from '../../lib/api'
+import { DEFAULT_AVATAR, listPosts, deletePost as removePost, imageUrl, uploadImage, removeImage } from '../../lib/data'
+import { supabase } from '../../lib/supabase'
 import { colors } from '../../constants/colors'
 
 const formatTime = (dateStr) => {
@@ -26,15 +26,10 @@ const formatTime = (dateStr) => {
     return `${Math.floor(hours / 24)}d`
 }
 
-// fetch() throws on non-JSON bodies (e.g. an HTML error page); read them safely
-const readJson = async (res) => {
-    try { return await res.json() } catch { return {} }
-}
-
 const Profile = () => {
     const router = useRouter()
     const { user, updateUser, logout } = useUser()
-    const userId = user?.id || user?._id
+    const userId = user?.id
 
     const [tab, setTab] = useState('lost')
     const [posts, setPosts] = useState([])
@@ -49,7 +44,7 @@ const Profile = () => {
     const [firstName, setFirstName] = useState('')
     const [lastName, setLastName] = useState('')
 
-    const avatarUri = fixLocalhostUrl(user?.profilePic) || DEFAULT_AVATAR
+    const avatarUri = user?.profilePic || DEFAULT_AVATAR
     const fullName = user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : 'Username'
 
     const pickAndUploadImage = async () => {
@@ -69,26 +64,13 @@ const Profile = () => {
             })
             if (result.canceled || !result.assets?.length) return
 
-            const asset = result.assets[0]
-            const filename = asset.fileName || asset.uri.split('/').pop() || 'profile.jpg'
-            const ext = /\.(\w+)$/.exec(filename)?.[1]?.toLowerCase()
-            const type = asset.mimeType || (ext ? `image/${ext === 'jpg' ? 'jpeg' : ext}` : 'image/jpeg')
-
-            const formData = new FormData()
-            formData.append('userId', String(userId))
-            formData.append('picture', { uri: asset.uri, name: filename, type })
-
             setUploading(true)
-            // Don't set Content-Type: fetch adds the multipart boundary itself
-            const res = await fetch(`${API_URL}/auth/profile-picture`, {
-                method: 'POST',
-                body: formData,
-                headers: { Accept: 'application/json' },
-            })
-            const data = await readJson(res)
-            if (!res.ok) throw new Error(data.message || 'Server rejected the upload')
-
-            updateUser({ profilePic: data.user.profilePic })
+            const path = await uploadImage('avatars', userId, result.assets[0])
+            const { error } = await supabase.from('profiles').update({ avatar_path: path }).eq('id', userId).select('id').single()
+            if (error) { await removeImage('avatars', path); throw error }
+            const url = await imageUrl('avatars', path)
+            updateUser({ profilePic: url, avatarPath: path })
+            await removeImage('avatars', user.avatarPath)
             Alert.alert('Success', 'Profile picture updated!')
         } catch (err) {
             console.log('Upload Error:', err)
@@ -119,12 +101,9 @@ const Profile = () => {
     const fetchPosts = useCallback(async () => {
         if (!userId) return
         try {
-            const response = await axios.get(`${API_URL}/posts/user/${userId}`)
-            const myPosts = (response.data?.posts || []).map(post => ({
+            const myPosts = (await listPosts({ userId })).map(post => ({
                 ...post,
-                id: post._id,
-                time: formatTime(post.createdAt),
-                imageUrl: fixLocalhostUrl(post.imageUrl || post.image || null),
+                time: formatTime(post.created_at),
             }))
             setPosts(myPosts)
         } catch (err) {
@@ -150,11 +129,6 @@ const Profile = () => {
         setRefreshing(false)
     }
 
-    // Logged out (or session lost): go back to the login screen
-    useEffect(() => {
-        if (!user) router.replace('/login')
-    }, [user])
-
     const saveName = async () => {
         if (!userId) return
         const first = firstName.trim()
@@ -165,15 +139,9 @@ const Profile = () => {
         }
         try {
             setSavingName(true)
-            const res = await fetch(`${API_URL}/auth/update-name`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId, firstName: first, lastName: last }),
-            })
-            const data = await readJson(res)
-            if (!res.ok) throw new Error(data.message || 'Could not update name')
-
-            updateUser({ firstName: data.user.firstName, lastName: data.user.lastName })
+            const { error } = await supabase.from('profiles').update({ first_name: first, last_name: last }).eq('id', userId).select('id').single()
+            if (error) throw error
+            updateUser({ firstName: first, lastName: last })
             setEditMode(false)
             Alert.alert('Success', 'Name updated')
         } catch (err) {
@@ -185,11 +153,8 @@ const Profile = () => {
 
     const deletePost = async (postId) => {
         try {
-            const res = await fetch(`${API_URL}/posts/${postId}`, { method: 'DELETE' })
-            const data = await readJson(res)
-            if (!res.ok) throw new Error(data.message || 'Could not delete post')
-
-            setPosts(prev => prev.filter(p => p._id !== postId))
+            await removePost(postId)
+            setPosts(prev => prev.filter(p => p.id !== postId))
             Alert.alert('Deleted', 'Post deleted successfully')
         } catch (err) {
             console.log('Delete error', err)
@@ -329,7 +294,7 @@ const Profile = () => {
                     filteredPosts.map(post => {
                         const borderColor = post.type === 'lost' ? '#ff9800' : '#1b9a21'
                         return (
-                            <React.Fragment key={post._id}>
+                            <React.Fragment key={post.id}>
                                 <ThemedCard style={styles.postCard}>
                                 <View style={styles.postHeader}>
                                     <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
@@ -340,12 +305,12 @@ const Profile = () => {
                                         </View>
                                     </View>
                                     <View style={{ position: 'relative' }}>
-                                        <TouchableOpacity onPress={() => setOpenMenuId(openMenuId === post._id ? null : post._id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                                        <TouchableOpacity onPress={() => setOpenMenuId(openMenuId === post.id ? null : post.id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                                             <Ionicons name="ellipsis-vertical" size={20} color="#444" />
                                         </TouchableOpacity>
-                                        {openMenuId === post._id ? (
+                                        {openMenuId === post.id ? (
                                             <View style={styles.overflowMenu}>
-                                                <TouchableOpacity onPress={() => { setOpenMenuId(null); confirmDeletePost(post._id) }} style={{ width: '100%', alignItems: 'center', flexDirection: 'row', justifyContent: 'center' }}>
+                                                <TouchableOpacity onPress={() => { setOpenMenuId(null); confirmDeletePost(post.id) }} style={{ width: '100%', alignItems: 'center', flexDirection: 'row', justifyContent: 'center' }}>
                                                     <Ionicons name="trash-outline" size={16} color="#d32f2f" style={{ marginRight: 6 }} />
                                                     <ThemedText style={styles.deleteText}>Delete</ThemedText>
                                                 </TouchableOpacity>

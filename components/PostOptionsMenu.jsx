@@ -1,9 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { StyleSheet, View, TouchableOpacity, Modal, Alert, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import axios from 'axios';
 import ThemedText from './ThemedText';
-import { API_URL } from '../lib/api';
+import { deletePost } from '../lib/data';
 
 const MENU_WIDTH = 180;
 const MENU_HEIGHT = 100; // two rows + divider, used to decide whether to open upwards
@@ -27,7 +26,7 @@ const PostOptionsMenu = ({ postId, onPostDeleted }) => {
                     text: 'Delete',
                     onPress: async () => {
                         try {
-                            await axios.delete(`${API_URL}/posts/${postId}`);
+                            await deletePost(postId);
                             setMenuVisible(false);
                             if (onPostDeleted) {
                                 onPostDeleted();

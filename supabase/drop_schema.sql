@@ -1,0 +1,28 @@
+-- DESTRUCTIVE: permanently deletes all Found IT! posts and profiles.
+-- Disable the Before User Created Auth hook before running this script.
+-- This script does not delete Auth users, Storage buckets, or stored files.
+-- See supabase/README.md before using it, especially if rebuilding the schema.
+-- Do not run this automatically or as a migration.
+
+begin;
+
+-- Remove the Auth trigger before removing the profile table it writes to.
+drop trigger if exists on_auth_user_created on auth.users;
+
+-- These policies live on a shared Supabase table and must be removed explicitly.
+drop policy if exists images_read on storage.objects;
+drop policy if exists images_insert_own on storage.objects;
+drop policy if exists images_update_own on storage.objects;
+drop policy if exists images_delete_own on storage.objects;
+
+-- The post table must be removed first because it references profiles.
+-- No CASCADE: unexpected dependencies cause the transaction to fail safely.
+drop table if exists public.posts;
+drop table if exists public.profiles;
+
+drop function if exists private.create_profile();
+drop function if exists private.touch_updated_at();
+drop function if exists private.is_verified_cvsu_user();
+drop function if exists public.hook_restrict_signup_to_cvsu(jsonb);
+
+commit;

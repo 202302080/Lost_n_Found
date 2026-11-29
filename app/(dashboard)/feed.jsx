@@ -1,24 +1,24 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback, useEffect } from 'react'
 import { StyleSheet } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-import axios from 'axios'
 
 import ThemedView from '../../components/ThemedView'
 import FeedHeader from '../../components/FeedHeader'
 import PostList from '../../components/PostList'
 import { formatPost } from '../../components/PostCard'
-import { API_URL } from '../../lib/api'
+import { listPosts } from '../../lib/data'
+import { useUser } from '../../hooks/useUser'
 
 // Home feed: every post. LOST / FOUND open the Lost & Found screens.
 const Home = () => {
     const router = useRouter()
+    const { postsVersion } = useUser()
     const [posts, setPosts] = useState(null) // null = not loaded yet
     const [error, setError] = useState(null)
 
     const fetchPosts = useCallback(async () => {
         try {
-            const response = await axios.get(`${API_URL}/posts/all`, { timeout: 20000 })
-            setPosts((response.data.posts || []).map(formatPost))
+            setPosts((await listPosts()).map(formatPost))
             setError(null)
         } catch (err) {
             console.error('Error fetching posts:', err.message)
@@ -26,6 +26,7 @@ const Home = () => {
             setPosts(prev => prev || [])
         }
     }, [])
+    useEffect(() => { if (postsVersion) fetchPosts() }, [postsVersion, fetchPosts])
 
     // Runs when the screen first opens and every time it regains focus
     useFocusEffect(

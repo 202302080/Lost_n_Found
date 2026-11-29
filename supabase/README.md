@@ -1,0 +1,37 @@
+# Supabase database setup
+
+This is a fresh database for the Expo app. It does not import MongoDB data or passwords. The old Express/MongoDB implementation has been removed from the app.
+
+## Apply
+
+1. Choose **one** setup method for a fresh Supabase project:
+   - **SQL Editor:** copy the entire contents of `schema.sql` into a new query and run it once. It includes the current profile trigger, tables, policies and buckets.
+   - **Supabase CLI:** apply the files in `migrations/` in filename order using appropriate project/database access.
+
+   Do not run both methods on the same project: the schema creates objects and is not rerunnable. Running `schema.sql` in the SQL Editor does not add entries to Supabase's migration history; before using CLI migrations on that project, reconcile migration history rather than replaying them. If the initial migration was already applied, do not run `schema.sql`; apply only the remaining migration. The client URL and publishable key in `.env` cannot apply SQL.
+2. In **Authentication > Hooks**, enable the **Before User Created** hook and select the Postgres function `public.hook_restrict_signup_to_cvsu`. The SQL function alone does not activate the hook.
+3. In the email provider settings, enable **Confirm email**. Do not enable anonymous sign-ins or other auth providers without reviewing the domain and verification rules.
+4. Configure a custom SMTP provider before testing with CVSU users who are not project team members. Supabase's default sender is restricted and rate limited. In **Authentication > Email Templates**, paste `templates/confirm-signup.html` into **Confirm signup** and `templates/reset-password.html` into **Reset password**. Save both templates. They use `{{ .Token }}` because the app expects email codes.
+5. Test on the hosted project before allowing access: non-CVSU signup is rejected; unverified users cannot sign in; verified CVSU users can read the feed; anonymous and non-CVSU users cannot read it; one user cannot change another's profile, post, or objects. Test email change and password recovery as well.
+
+The hook checks the exact `cvsu.edu.ph` domain, case-insensitively, without allowing subdomains. The database and storage policies independently check the confirmed email in `auth.users` for every request. The hook does not prevent a later email change; a user who changes to another domain loses access. For a better experience the app should restrict email changes, and a trusted server-side restriction should be implemented before enabling that feature. Test this behavior, including pending and confirmed changes, before release.
+
+## Data and permissions
+
+`profiles` is created automatically for each Auth user using signup metadata for display names. Metadata is not used for authorization. `posts` contains both lost and found posts. Only verified CVSU users can read posts, profiles and images; the feed includes contact and messenger details. Each user can modify only their own profile and posts. Column grants prevent changing ownership and timestamps.
+
+The `avatars` and `post-images` buckets are private. Upload paths must start with the authenticated user's UUID followed by a slash and an unpredictable file name. Store the object path, not a public URL, in `avatar_path` or `image_path`; use authenticated downloads or short-lived signed URLs. The buckets accept JPEG, PNG and WebP up to 5 MiB for avatars and 10 MiB for post images. An image path's prefix must match its row owner; it does not guarantee that the referenced object exists.
+
+Deleting a post, changing a picture, or deleting an account does not automatically delete storage objects. The app or a trusted cleanup job must remove unused files through the Storage API; never delete storage metadata directly with SQL. Upload and row creation are separate operations, so remove an uploaded file if saving the row fails.
+
+The client may use a Supabase publishable key. Never include a secret/service-role key or database password in an Expo bundle, repository, or public environment variable. RLS and Storage policies must remain enabled.
+
+The migration expects a clean project and is deliberately not rerunnable. Review it before running on a project with existing objects. Store any database passwords and administrative credentials securely outside the repository.
+
+## Remove the app tables
+
+`drop_schema.sql` is a manual, destructive teardown script. **Running it permanently deletes every post and profile** and removes the app's Auth trigger, Storage policies and database functions. Back up anything you need first. It does not delete Supabase Auth users, Storage buckets or files, unrelated database objects, or migration history.
+
+Before running it, disable the **Before User Created** Auth hook in the dashboard; the script removes the function that hook calls. Run it deliberately in the SQL Editor, never as an automatic migration. It uses a transaction and avoids `CASCADE`, so unexpected dependencies should stop the teardown instead of deleting other objects.
+
+To rebuild afterward, run `schema.sql` once the app tables and functions have been removed. It preserves existing `avatars` and `post-images` buckets and their files, and stops if their settings differ from the required private configuration. Deleting buckets or files is separate and permanently removes images. Rebuilding does not automatically recreate profiles for Auth users that already exist; plan to backfill profiles or separately remove and recreate test accounts. Re-enable the Auth hook after reinstalling the schema. If migrations were applied through the CLI, reconcile their history before attempting to apply them again.

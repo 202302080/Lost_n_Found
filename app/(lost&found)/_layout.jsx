@@ -1,19 +1,24 @@
 import React, { useState } from 'react'
-import { TouchableOpacity } from 'react-native'
-import { Tabs } from "expo-router"
+import { TouchableOpacity, ActivityIndicator } from 'react-native'
+import { Tabs, Redirect } from "expo-router"
 import { useRouter } from "expo-router"
 import { useColorScheme } from "react-native"
 import { colors }  from "../../constants/colors"
 import { Ionicons } from "@expo/vector-icons"
 
 import CreatePostModal from '../../components/CreatePostModal'
+import { useUser } from '../../hooks/useUser'
 
 const LostFoundLayout = () => {
+    const { user, loading } = useUser()
     const [createModalVisible, setCreateModalVisible] = useState(false);
     const router = useRouter()
 
     const colorScheme = useColorScheme()
     const theme = colors[colorScheme] ?? colors.light
+
+  if (loading) return <ActivityIndicator style={{ flex: 1 }} />
+  if (!user) return <Redirect href="/login" />
 
   return (
     <>
