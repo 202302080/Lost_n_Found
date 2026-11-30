@@ -77,9 +77,11 @@ export function AuthField({ icon, password, ...props }) {
   const [visible, setVisible] = useState(false)
   const inputRef = useRef(null)
   const keyboard = useContext(KeyboardContext)
-  return <View style={styles.field}>
+  const { fontScale } = useWindowDimensions()
+  const fieldHeight = Math.max(54, Math.ceil(24 * fontScale) + 24)
+  return <View style={[styles.field, { height: fieldHeight }]}>
     <Ionicons name={icon} size={21} color="#70685f" />
-    <TextInput ref={inputRef} autoCapitalize="none" autoCorrect={false} {...props} onFocus={event => { keyboard?.focus(inputRef.current); props.onFocus?.(event) }} style={styles.input} placeholderTextColor="#746e68" secureTextEntry={password && !visible} />
+    <TextInput ref={inputRef} autoCapitalize="none" autoCorrect={false} {...props} onFocus={event => { keyboard?.focus(inputRef.current); props.onFocus?.(event) }} style={[styles.input, { height: fieldHeight }]} placeholderTextColor="#746e68" secureTextEntry={password && !visible} />
     {password && <TouchableOpacity onPress={() => setVisible(!visible)} accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'} hitSlop={10}><Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={22} color="#70685f" /></TouchableOpacity>}
   </View>
 }
@@ -102,6 +104,6 @@ const styles = StyleSheet.create({
   back: { position: 'absolute', left: 18, zIndex: 1, padding: 8 },
   heroTitle: { position: 'absolute', bottom: 52, color: '#fff8ec', fontFamily: 'Nunito_900Black', fontSize: 27, textAlign: 'center', paddingHorizontal: 12 },
   panel: { marginTop: -42, backgroundColor: '#fff9f1', borderTopLeftRadius: 42, borderTopRightRadius: 42, paddingHorizontal: 24, paddingTop: 28 },
-  field: { minHeight: 54, marginBottom: 10, borderRadius: 25, backgroundColor: '#f3ede4', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
-  input: { flex: 1, color: '#292622', fontFamily: 'Nunito_400Regular', fontSize: 15, paddingVertical: 12, paddingHorizontal: 12 },
+  field: { flexShrink: 0, marginBottom: 10, borderRadius: 25, backgroundColor: '#f3ede4', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
+  input: { flex: 1, minWidth: 0, color: '#292622', fontFamily: Platform.OS === 'android' ? 'sans-serif' : 'Nunito_400Regular', fontSize: 15, paddingVertical: 0, paddingHorizontal: 12, textAlignVertical: 'center', includeFontPadding: false },
 })
