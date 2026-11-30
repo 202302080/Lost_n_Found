@@ -1,58 +1,59 @@
-import React, { useState, useCallback, useEffect } from 'react'
-import { StyleSheet } from 'react-native'
+import { errorMessage } from '../../lib/errors'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, FlatList, Image, Keyboard, Modal, Platform, Pressable, RefreshControl, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-
-import ThemedView from '../../components/ThemedView'
-import FeedHeader from '../../components/FeedHeader'
-import PostList from '../../components/PostList'
-import { formatPost } from '../../components/PostCard'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Ionicons } from '@expo/vector-icons'
+import { C, PostRow, ui } from '../../components/AppUI'
 import { listPosts } from '../../lib/data'
 import { useUser } from '../../hooks/useUser'
 
-// Home feed: every post. LOST / FOUND open the Lost & Found screens.
-const Home = () => {
-    const router = useRouter()
-    const { postsVersion } = useUser()
-    const [posts, setPosts] = useState(null) // null = not loaded yet
-    const [error, setError] = useState(null)
-
-    const fetchPosts = useCallback(async () => {
-        try {
-            setPosts((await listPosts()).map(formatPost))
-            setError(null)
-        } catch (err) {
-            console.error('Error fetching posts:', err.message)
-            setError('Could not load posts. Pull down to try again.')
-            setPosts(prev => prev || [])
-        }
-    }, [])
-    useEffect(() => { if (postsVersion) fetchPosts() }, [postsVersion, fetchPosts])
-
-    // Runs when the screen first opens and every time it regains focus
-    useFocusEffect(
-        useCallback(() => {
-            fetchPosts()
-        }, [fetchPosts])
-    )
-
-    return (
-        <ThemedView style={styles.container}>
-            {/* Both tabs open the same Lost & Found screen; `type` says which list to show.
-                (Navigating to the hidden "found" tab directly opened Lost instead.) */}
-            <FeedHeader onSelect={(t) => router.push({ pathname: '/(lost&found)/lost', params: { type: t } })} />
-            <PostList
-                posts={posts}
-                loading={posts === null}
-                emptyText={error || 'No posts yet'}
-                onRefresh={fetchPosts}
-                onDeleted={fetchPosts}
-            />
-        </ThemedView>
-    )
+const PAGE_SIZE = 20
+export default function Feed() {
+  const router = useRouter(); const insets = useSafeAreaInsets(); const { user, postsVersion } = useUser()
+  const [posts, setPosts] = useState([]); const [type, setType] = useState('all'); const [status, setStatus] = useState('active')
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 })
+  const filterRef = useRef(null)
+  const { width: windowWidth } = useWindowDimensions()
+  function openStatus() {
+    Keyboard.dismiss()
+    filterRef.current?.measureInWindow((x, y, width, height) => {
+      setMenuPosition({ top: y + height + (Platform.OS === 'android' ? insets.top : 0) + 6, left: Math.max(8, Math.min(x + width - 190, windowWidth - 198)) })
+      setStatusOpen(true)
+    })
+  }
+  const [avatarFailed, setAvatarFailed] = useState(false)
+  const displayName = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'CVSU user'
+  useEffect(() => { setAvatarFailed(false) }, [user?.profilePic])
+  const [search, setSearch] = useState(''); const [query, setQuery] = useState(''); const [loading, setLoading] = useState(false); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(true)
+  const hasFilters = Boolean(search.trim()) || type !== 'all' || status !== 'active'
+  const requestId = useRef(0)
+  const searchTimer = useRef(null)
+  useEffect(() => {
+    searchTimer.current = setTimeout(() => setQuery(search), 350)
+    return () => clearTimeout(searchTimer.current)
+  }, [search])
+  function clearFilters() {
+    clearTimeout(searchTimer.current)
+    Keyboard.dismiss()
+    setSearch('')
+    setQuery('')
+    setType('all')
+    setStatus('active')
+  }
+  const load = useCallback(async (next = 0) => {
+    const request = ++requestId.current; setLoading(true); setError('')
+    try { const rows = await listPosts({ type: type === 'all' ? undefined : type, status: status === 'all' ? undefined : status, search: query, page: next, pageSize: PAGE_SIZE }); if (request !== requestId.current) return; setPosts(prev => next ? [...prev, ...rows] : rows); setPage(next); setMore(rows.length === PAGE_SIZE) }
+    catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load posts. Please try again.')) } finally { if (request === requestId.current) setLoading(false) }
+  }, [type, status, query])
+  useFocusEffect(useCallback(() => { load(0) }, [load, postsVersion]))
+  return <View style={ui.page}><FlatList data={posts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: insets.top + 14, flexGrow: 1 }]} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
+    ListHeaderComponent={<><View style={[ui.row, { marginBottom: 20, gap: 14, minHeight: 52 }]}><View style={{ flex: 1, minWidth: 0 }}><Text style={[ui.title, { fontSize: 23 }]} numberOfLines={2}>{displayName}</Text><Text style={[ui.muted, { marginTop: 3 }]} numberOfLines={1} ellipsizeMode="middle">{user?.email || ''}</Text></View><TouchableOpacity accessibilityRole="button" accessibilityLabel="Open profile" onPress={() => router.navigate('/(dashboard)/profile')} style={{ width: 52, height: 52, borderRadius: 26, overflow: 'hidden', backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center' }}>{user?.profilePic && !avatarFailed ? <Image source={{ uri: user.profilePic }} style={{ width: '100%', height: '100%' }} onError={() => setAvatarFailed(true)} /> : <Ionicons name="person" size={26} color={C.green} />}</TouchableOpacity></View><View style={[ui.row, { gap: 10, marginBottom: 14 }]}><View style={[ui.row, ui.input, { flex: 1 }]}><Ionicons name="search" size={20} color={C.muted} /><TextInput value={search} onChangeText={setSearch} placeholder="Search items" placeholderTextColor={C.muted} style={{ flex: 1, marginLeft: 10, padding: 0, color: C.text }} /></View><View ref={filterRef} collapsable={false}><TouchableOpacity onPress={openStatus} style={[ui.input, { width: 46, height: 46, padding: 0, alignItems: 'center', justifyContent: 'center' }]} accessibilityRole="button" accessibilityLabel={`Filter by status: ${status}`} accessibilityState={{ expanded: statusOpen }}><Ionicons name="options-outline" size={21} color={C.text} /></TouchableOpacity></View></View><View style={[ui.row, { gap: 8, marginBottom: 14 }]}>{['all', 'lost', 'found'].map(v => <TouchableOpacity key={v} onPress={() => setType(v)} style={{ flex: 1, alignItems: 'center', padding: 10, borderRadius: 18, backgroundColor: type === v ? C.green : v === 'lost' ? C.orange : C.sage }}><Text style={{ color: type === v ? 'white' : C.text, fontWeight: '700', textTransform: 'capitalize' }}>{v}</Text></TouchableOpacity>)}</View>{!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => load()} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: "700" }}>Try again</Text></TouchableOpacity></View>}</>}
+    renderItem={({ item }) => <PostRow post={item} onPress={() => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } })} />}
+    ListEmptyComponent={!loading && !error ? <View style={{ flex: 1, minHeight: 260, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 30 }}><View style={{ width: 54, height: 54, borderRadius: 14, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}><Ionicons name={hasFilters ? 'search-outline' : 'file-tray-outline'} size={28} color={C.green} /></View><Text style={[ui.heading, { fontSize: 19, textAlign: 'center' }]}>{hasFilters ? 'No matching posts' : 'No active posts yet'}</Text><Text style={[ui.muted, { textAlign: 'center', lineHeight: 21, marginTop: 7 }]}>{hasFilters ? 'Try a different search or filter.' : 'Lost and found posts will appear here.'}</Text><TouchableOpacity accessibilityRole="button" onPress={() => { if (hasFilters) clearFilters(); else router.navigate('/(dashboard)/create') }} style={[ui.button, { minHeight: 44, marginTop: 20, paddingHorizontal: 26 }]}><Text style={ui.buttonText}>{hasFilters ? 'Clear filters' : 'Create a post'}</Text></TouchableOpacity></View> : null}
+    ListEmptyComponentStyle={{ flexGrow: 1 }}
+    ListFooterComponent={more && posts.length ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading…' : 'Load more'}</Text></TouchableOpacity> : loading && !posts.length ? <ActivityIndicator color={C.green} /> : null} />
+    <Modal transparent statusBarTranslucent visible={statusOpen} animationType="fade" onRequestClose={() => setStatusOpen(false)}><View style={{ flex: 1 }}><Pressable style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }} onPress={() => setStatusOpen(false)} accessibilityLabel="Close status filter" /><View style={{ position: 'absolute', top: menuPosition.top, left: menuPosition.left, width: 190, backgroundColor: C.card, borderRadius: 12, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, elevation: 6, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }}>{['active', 'returned', 'all'].map((value, index) => <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: status === value }} onPress={() => { setStatus(value); setStatusOpen(false) }} style={[ui.row, { justifyContent: 'space-between', minHeight: 48, borderBottomWidth: index < 2 ? 1 : 0, borderBottomColor: C.line }]}><Text style={{ color: C.text, fontSize: 15 }}>{value === 'all' ? 'All statuses' : value === 'active' ? 'Active' : 'Returned'}</Text>{status === value && <Ionicons name="checkmark" size={20} color={C.green} />}</TouchableOpacity>)}</View></View></Modal>
+  </View>
 }
-
-export default Home
-
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f4f4f6' },
-})

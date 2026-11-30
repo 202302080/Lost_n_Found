@@ -1,0 +1,4 @@
+﻿import { Text, TouchableOpacity, View } from 'react-native'
+export default function AccountLoadError({ retry }) {
+  return <View style={{ flex: 1, backgroundColor: '#f9f6f1', justifyContent: 'center', alignItems: 'center', padding: 24 }}><Text style={{ color: '#191d1c', fontSize: 20, fontWeight: '700', textAlign: 'center' }}>Unable to load your account</Text><Text style={{ color: '#656963', textAlign: 'center', marginTop: 10, lineHeight: 21 }}>Check your connection and try again. If the problem continues, contact the app administrator.</Text><TouchableOpacity accessibilityRole="button" onPress={retry} style={{ backgroundColor: '#205733', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 28, marginTop: 20 }}><Text style={{ color: 'white', fontWeight: '700' }}>Try again</Text></TouchableOpacity></View>
+}

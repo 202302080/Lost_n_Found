@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useState } from 'react'
 import { Text, TouchableOpacity, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -21,7 +22,7 @@ export default function ResetPassword() {
       const { error } = await supabase.auth.resetPasswordForEmail(normalizeCvsuEmail(email))
       if (error) throw error
       setMessage({ text: 'If this account exists, a recovery code will be sent to your email.' })
-    } catch (error) { setMessage({ error: true, text: error.message }) }
+    } catch (error) { setMessage({ error: true, text: errorMessage(error, 'Could not complete this request. Please try again.') }) }
     finally { setBusy(false) }
   }
   async function savePassword() {
@@ -38,9 +39,9 @@ export default function ResetPassword() {
       const { error } = await supabase.auth.updateUser({ password })
       if (error) throw error
       const { error: signOutError } = await supabase.auth.signOut()
-      if (signOutError) throw signOutError
+      if (signOutError) { setMessage({ text: 'Your password was changed, but we could not log you out. Please log out manually.' }); return }
       router.replace({ pathname: '/login', params: { passwordReset: '1' } })
-    } catch (error) { setMessage({ error: true, text: error.message }) }
+    } catch (error) { setMessage({ error: true, text: errorMessage(error, 'Could not complete this request. Please try again.') }) }
     finally { setBusy(false) }
   }
   return <AuthDesign title="Reset your password" compact>

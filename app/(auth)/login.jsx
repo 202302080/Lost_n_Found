@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useState } from 'react'
 import { Text, TouchableOpacity, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -17,7 +18,7 @@ export default function Login() {
     if (!email.trim() || !password) return setError({ message: 'Please fill in all fields.' })
     setLoading(true)
     try { await login(email, password); router.replace('/(dashboard)/feed') }
-    catch (err) { setError({ message: err.message || 'Could not sign in.', unverified: err.code === 'email_not_confirmed' }) }
+    catch (err) { setError({ message: errorMessage(err, 'Could not sign in. Please try again.'), unverified: err.code === 'email_not_confirmed' }) }
     finally { setLoading(false) }
   }
   return <AuthDesign title="Welcome back!">

@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useState } from 'react'
 import { Text, TouchableOpacity } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -16,12 +17,14 @@ export default function Register() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   async function submit() {
-    setError(''); setLoading(true)
+    setError('')
+    let values
+    try { values = validateSignup({ firstName, lastName, email, password, confirmPassword }) } catch (err) { setError(err.message); return }
+    setLoading(true)
     try {
-      const values = validateSignup({ firstName, lastName, email, password, confirmPassword })
       await register(values.email, password, values.firstName, values.lastName)
       router.replace({ pathname: '/verify', params: { email: values.email } })
-    } catch (err) { setError(err.message || 'Could not create account.') }
+    } catch (err) { setError(errorMessage(err, 'Could not create your account. Please try again.')) }
     finally { setLoading(false) }
   }
   return <AuthDesign title="Join the community!" compact>

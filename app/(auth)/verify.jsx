@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useState } from 'react'
 import { Text, TouchableOpacity, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -21,7 +22,7 @@ export default function Verify() {
       const { error } = await supabase.auth.verifyOtp({ email: normalizeCvsuEmail(email), token: code.trim(), type: 'signup' })
       if (error) throw error
       router.replace('/(dashboard)/feed')
-    } catch (error) { setMessage({ error: true, text: error.message }) }
+    } catch (error) { setMessage({ error: true, text: errorMessage(error, 'Unable to verify or resend the code. Please try again.') }) }
     finally { setBusy(false) }
   }
   async function resend() {
@@ -30,11 +31,11 @@ export default function Verify() {
       const { error } = await supabase.auth.resend({ type: 'signup', email: normalizeCvsuEmail(email) })
       if (error) throw error
       setMessage({ text: 'Check your CVSU inbox for the verification code.' })
-    } catch (error) { setMessage({ error: true, text: error.message }) }
+    } catch (error) { setMessage({ error: true, text: errorMessage(error, 'Unable to verify or resend the code. Please try again.') }) }
     finally { setBusy(false) }
   }
   return <AuthDesign title="Verify your email">
-    <Text style={authStyles.instructions}>Enter your CVSU email and the verification code sent to your inbox.</Text>
+    <Text style={authStyles.instructions}>Enter your CVSU email and verification code. If you already have an account, log in instead.</Text>
     <AuthField icon="mail-outline" placeholder="CVSU email" keyboardType="email-address" value={email} onChangeText={setEmail} />
     <AuthField icon="key-outline" placeholder="Verification code" keyboardType="number-pad" value={code} onChangeText={setCode} />
     {message && <Text accessibilityLiveRegion="polite" style={message.error ? authStyles.error : authStyles.message}>{message.text}</Text>}

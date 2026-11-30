@@ -35,3 +35,17 @@ The migration expects a clean project and is deliberately not rerunnable. Review
 Before running it, disable the **Before User Created** Auth hook in the dashboard; the script removes the function that hook calls. Run it deliberately in the SQL Editor, never as an automatic migration. It uses a transaction and avoids `CASCADE`, so unexpected dependencies should stop the teardown instead of deleting other objects.
 
 To rebuild afterward, run `schema.sql` once the app tables and functions have been removed. It preserves existing `avatars` and `post-images` buckets and their files, and stops if their settings differ from the required private configuration. Deleting buckets or files is separate and permanently removes images. Rebuilding does not automatically recreate profiles for Auth users that already exist; plan to backfill profiles or separately remove and recreate test accounts. Re-enable the Auth hook after reinstalling the schema. If migrations were applied through the CLI, reconcile their history before attempting to apply them again.
+
+## Post features
+
+The post-features migration adds active/returned status, optional coordinates, and a private post reports table. Reports can be submitted by verified users about other users' posts; they are not readable from the client. Project administrators can review them in the Supabase dashboard; there is no moderation interface yet. Location pins are optional and visible to verified users who can view the post. Maps require an internet connection and use OpenStreetMap; review the tile provider's usage policy before production. On web, pin selection currently requires entering coordinates.
+
+## Requests and handovers
+
+Verified users can submit a private request for someone else's active post. The poster can accept or decline it. Either participant can cancel an open request; both must confirm a handover before the post becomes returned. Only one request can be accepted for a post at a time, and the poster can reopen a returned post. Claim details are visible only to the requester and poster. The app currently requires users to revisit Requests and handovers for updates; it does not send claim notifications. Existing post contact details remain visible to verified users.
+
+State transitions are enforced by the database functions in the post-claims migration. Direct client updates to claim rows or post status are not granted. Apply the migration before deploying the client.
+
+## Campus map boundary
+
+Optional pins must be inside the OpenStreetMap outline for CvSU Don Severino de las Alas Campus, Indang: relation 9349270, version 9 (2025-11-20), https://www.openstreetmap.org/relation/9349270. Map data is copyright OpenStreetMap contributors and available under the Open Database License (https://www.openstreetmap.org/copyright). The outline is a community-maintained approximation, not an official survey. The migration uses a NOT VALID constraint to preserve historical rows, while enforcing the boundary for new and edited posts. Old outside-campus pins must be cleared or moved before their post can be edited. Pins are optional.

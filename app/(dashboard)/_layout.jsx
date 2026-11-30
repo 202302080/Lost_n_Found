@@ -1,103 +1,29 @@
-import React, { useState } from 'react'
-import { TouchableOpacity, ActivityIndicator } from 'react-native'
-import { Tabs, Redirect } from "expo-router"
-import { useColorScheme } from "react-native"
-import { colors }  from "../../constants/colors"
-import { Ionicons } from "@expo/vector-icons"
-
-// Make sure this path points to your components folder
-import CreatePostModal from '../../components/CreatePostModal'
+import { ActivityIndicator, View, useWindowDimensions } from 'react-native'
+import { Tabs, Redirect } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUser } from '../../hooks/useUser'
+import { C } from '../../components/AppUI'
+import AccountLoadError from '../../components/AccountLoadError'
 
-const DashboardLayout = () => {
-    const { user, loading } = useUser()
-    // 1. State for the modal
-    const [createModalVisible, setCreateModalVisible] = useState(false);
-
-    const colorScheme = useColorScheme()
-    const theme = colors[colorScheme] ?? colors.light
-
+export default function DashboardLayout() {
+  const { user, loading, sessionError, retrySession } = useUser()
+  const insets = useSafeAreaInsets()
+  const { fontScale } = useWindowDimensions()
+  const bottomPadding = Math.max(insets.bottom, 8)
+  const barHeight = 72 + bottomPadding + Math.ceil(Math.max(0, fontScale - 1) * 18)
   if (loading) return <ActivityIndicator style={{ flex: 1 }} />
+  if (sessionError) return <AccountLoadError retry={retrySession} />
   if (!user) return <Redirect href="/login" />
-
-  return (
-    <>
-        <Tabs
-            screenOptions={{ 
-                headerShown: false, 
-                tabBarStyle: { 
-                    backgroundColor: theme.navBackground, 
-                    borderTopColor: theme.navBorder,
-                    paddingTop: 5,
-                    height: 60
-                },
-                tabBarActiveTintColor: theme.iconColorFocused,
-                tabBarInactiveTintColor: theme.iconColor
-            }}
-        >
-            <Tabs.Screen 
-                name="feed" 
-                options={{ 
-                    title: 'Home', 
-                    tabBarIcon: ({ focused }) => (
-                        <Ionicons 
-                            size ={24}
-                            name={focused ? 'home' : 'home-outline'}
-                            color= {focused ? theme.iconColorFocused : theme.iconColor}
-                        />
-                    )
-                }}
-            />
-
-            {/* 2. Modified Create Tab */}
-            <Tabs.Screen 
-                name="create" 
-                options={{ 
-                    title: 'Create', 
-                    tabBarIcon: ({ focused }) => (
-                        <Ionicons
-                            size ={24}
-                            name={focused ? 'add-circle' :'add-circle-outline'}
-                            color={focused ? theme.iconColorFocused : theme.iconColor}
-                        />
-                    ),
-                    // This overrides the navigation and opens the modal instead.
-                    // Avoid spreading navigator props here so the tab won't be
-                    // treated as 'selected' when opening the modal.
-                    tabBarButton: (props) => (
-                        <TouchableOpacity
-                            style={props?.style}
-                            accessibilityLabel={props?.accessibilityLabel}
-                            onPress={() => setCreateModalVisible(true)}
-                        >
-                            {props?.children}
-                        </TouchableOpacity>
-                    )
-                }}
-            />
-
-            <Tabs.Screen 
-                name="profile" 
-                options={{ 
-                    title: 'Profile', 
-                    tabBarIcon: ({focused}) => (
-                        <Ionicons
-                            size ={24}
-                            name={focused ? 'person' : 'person-outline'}
-                            color={focused ? theme.iconColorFocused : theme.iconColor}
-                        />
-                    ) 
-                }}
-            />
-        </Tabs>
-
-        {/* 3. The Modal Component */}
-        <CreatePostModal 
-            visible={createModalVisible} 
-            onClose={() => setCreateModalVisible(false)} 
-        />
-    </>
-  )
+  return <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarActiveTintColor: C.green, tabBarInactiveTintColor: '#6f746e', tabBarHideOnKeyboard: true, tabBarStyle: { backgroundColor: C.bg, borderTopColor: C.line, height: barHeight, paddingBottom: bottomPadding, paddingTop: 6 }, tabBarIconStyle: { height: 36 }, tabBarLabelStyle: { fontSize: 12, marginBottom: 0 } }}>
+    <Tabs.Screen name="feed" options={{ title: 'Home', tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={23} color={color} /> }} />
+    <Tabs.Screen name="create" options={{ title: 'Create', tabBarIcon: () => <View style={{ backgroundColor: C.green, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="add" size={26} color="white" /></View> }} />
+    <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? 'person' : 'person-outline'} size={23} color={color} /> }} />
+    <Tabs.Screen name="claims" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    <Tabs.Screen name="my-posts" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    <Tabs.Screen name="edit-profile" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    <Tabs.Screen name="settings" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    <Tabs.Screen name="post/[id]" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    <Tabs.Screen name="edit/[id]" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+  </Tabs>
 }
-
-export default DashboardLayout

@@ -3,19 +3,21 @@ import { Redirect, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUser } from '../../hooks/useUser'
+import AccountLoadError from '../../components/AccountLoadError'
 import Wordmark from '../../components/Wordmark'
 
 import WelcomeHero from '../../assets/img/welcome-hero.png'
 
 export default function Welcome() {
   const router = useRouter()
-  const { user, loading } = useUser()
+  const { user, loading, sessionError, retrySession } = useUser()
   const { height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const heroHeight = Math.max(288, Math.round(height - 307 - insets.bottom))
   const heroTop = insets.top + 12
 
   if (loading) return <View style={styles.loading}><ActivityIndicator color="#fff8ec" /></View>
+  if (sessionError) return <AccountLoadError retry={retrySession} />
   if (user) return <Redirect href="/(dashboard)/feed" />
 
   return (

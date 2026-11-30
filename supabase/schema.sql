@@ -162,4 +162,130 @@ create policy images_delete_own on storage.objects for delete to authenticated
   using (bucket_id in ('avatars', 'post-images') and (select private.is_verified_cvsu_user())
     and (storage.foldername(name))[1] = (select auth.uid())::text);
 
+-- Post status, optional map coordinates and private reports.
+alter table public.posts add column status text not null default 'active' check (status in ('active', 'returned'));
+alter table public.posts add column latitude double precision;
+alter table public.posts add column longitude double precision;
+alter table public.posts add constraint posts_coordinates_valid check (
+  (latitude is null and longitude is null) or
+  (latitude is not null and longitude is not null and latitude between -90 and 90 and longitude between -180 and 180)
+);
+grant insert (latitude, longitude) on public.posts to authenticated;
+grant update (status, latitude, longitude) on public.posts to authenticated;
+create index posts_status_feed_idx on public.posts (status, created_at desc, id desc);
+create table public.post_reports (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  reporter_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  reason text not null check (char_length(trim(reason)) between 5 and 1000),
+  created_at timestamptz not null default now(),
+  unique (post_id, reporter_id)
+);
+alter table public.post_reports enable row level security;
+revoke all on public.post_reports from public, anon, authenticated;
+grant insert (post_id, reason) on public.post_reports to authenticated;
+create policy reports_create on public.post_reports for insert to authenticated
+  with check ((select private.is_verified_cvsu_user()) and reporter_id = (select auth.uid())
+    and exists (select 1 from public.posts p where p.id = post_id and p.user_id <> (select auth.uid())));
+
+-- Private claim and handover workflow.
+-- Only the claim workflow can close a post. Other editable fields stay unchanged.
+revoke update (status) on public.posts from authenticated;
+
+create table public.post_claims (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  poster_id uuid not null references public.profiles(id) on delete cascade,
+  requester_id uuid not null references public.profiles(id) on delete cascade,
+  details text not null check (char_length(trim(details)) between 10 and 1000),
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'rejected', 'cancelled', 'completed')),
+  poster_confirmed_at timestamptz,
+  requester_confirmed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (poster_id <> requester_id)
+);
+create unique index claims_one_open_request_per_person on public.post_claims(post_id, requester_id) where status in ('pending','accepted');
+create unique index claims_one_accepted_per_post on public.post_claims(post_id) where status = 'accepted';
+create index claims_poster_idx on public.post_claims(poster_id, created_at desc);
+create index claims_requester_idx on public.post_claims(requester_id, created_at desc);
+alter table public.post_claims enable row level security;
+revoke all on public.post_claims from public, anon, authenticated;
+grant select on public.post_claims to authenticated;
+create policy claims_read_participants on public.post_claims for select to authenticated
+  using ((select private.is_verified_cvsu_user()) and (poster_id = (select auth.uid()) or requester_id = (select auth.uid())));
+
+create function public.create_post_claim(p_post_id uuid, p_details text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare p public.posts%rowtype; result_id uuid;
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  if p_details is null or char_length(trim(p_details)) not between 10 and 1000 then raise exception 'Enter between 10 and 1000 characters.'; end if;
+  select * into p from public.posts where id = p_post_id for update;
+  if not found or p.status <> 'active' then raise exception 'This post is no longer active.'; end if;
+  if p.user_id = auth.uid() then raise exception 'You cannot respond to your own post.'; end if;
+  if exists (select 1 from public.post_claims where post_id = p.id and status = 'accepted') then raise exception 'A handover is already in progress.'; end if;
+  insert into public.post_claims (post_id, poster_id, requester_id, details)
+    values (p.id, p.user_id, auth.uid(), trim(p_details)) returning id into result_id;
+  return result_id;
+end; $$;
+
+create function public.transition_post_claim(p_claim_id uuid, p_action text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare c public.post_claims%rowtype; p public.posts%rowtype; post_uuid uuid; now_at timestamptz := now();
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  -- Lock the post first in every transition so competing claims serialize.
+  select post_id into post_uuid from public.post_claims where id = p_claim_id;
+  if post_uuid is null then raise exception 'Request not found.'; end if;
+  select * into p from public.posts where id = post_uuid for update;
+  select * into c from public.post_claims where id = p_claim_id for update;
+  if not found or auth.uid() not in (c.poster_id, c.requester_id) then raise exception 'Request not found.'; end if;
+  if p.status <> 'active' then raise exception 'This post is no longer active.'; end if;
+  if p_action = 'accept' and c.status = 'pending' and auth.uid() = c.poster_id then
+    if exists (select 1 from public.post_claims where post_id = p.id and status = 'accepted') then raise exception 'A handover is already in progress.'; end if;
+    update public.post_claims set status = 'accepted', updated_at = now_at where id = c.id;
+    return 'accepted';
+  elsif p_action = 'reject' and c.status = 'pending' and auth.uid() = c.poster_id then
+    update public.post_claims set status = 'rejected', updated_at = now_at where id = c.id;
+    return 'rejected';
+  elsif p_action = 'cancel' and c.status in ('pending','accepted') then
+    update public.post_claims set status = 'cancelled', updated_at = now_at where id = c.id;
+    return 'cancelled';
+  elsif p_action = 'confirm' and c.status = 'accepted' then
+    if auth.uid() = c.poster_id then c.poster_confirmed_at := coalesce(c.poster_confirmed_at, now_at);
+    else c.requester_confirmed_at := coalesce(c.requester_confirmed_at, now_at); end if;
+    if c.poster_confirmed_at is not null and c.requester_confirmed_at is not null then
+      update public.post_claims set status = 'completed', poster_confirmed_at = c.poster_confirmed_at, requester_confirmed_at = c.requester_confirmed_at, updated_at = now_at where id = c.id;
+      update public.post_claims set status = 'cancelled', updated_at = now_at where post_id = p.id and status = 'pending';
+      update public.posts set status = 'returned' where id = p.id;
+      return 'completed';
+    end if;
+    update public.post_claims set poster_confirmed_at = c.poster_confirmed_at, requester_confirmed_at = c.requester_confirmed_at, updated_at = now_at where id = c.id;
+    return 'accepted';
+  end if;
+  raise exception 'This action is not available for this request.';
+end; $$;
+
+create function public.reopen_returned_post(p_post_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  update public.posts set status = 'active' where id = p_post_id and user_id = auth.uid() and status = 'returned';
+  if not found then raise exception 'Only the poster can reopen a returned post.'; end if;
+end; $$;
+revoke all on function public.create_post_claim(uuid,text), public.transition_post_claim(uuid,text), public.reopen_returned_post(uuid) from public, anon;
+grant execute on function public.create_post_claim(uuid,text), public.transition_post_claim(uuid,text), public.reopen_returned_post(uuid) to authenticated;
+
+-- CvSU Indang campus boundary.
+-- CvSU Indang campus: OpenStreetMap relation 9349270 version 9, ODbL.
+create function private.is_cvsu_campus_location(lat double precision, lon double precision)
+returns boolean language sql immutable set search_path = ''
+as $$ select ('((120.8863044,14.1993454),(120.8861107,14.1995558),(120.8858140,14.1998468),(120.8855706,14.2001169),(120.8852805,14.2002874),(120.8849588,14.2004402),(120.8846510,14.2006337),(120.8842973,14.2009751),(120.8840331,14.2011401),(120.8841141,14.2014099),(120.8835985,14.2019742),(120.8830061,14.2025595),(120.8826840,14.2034517),(120.8825694,14.2043722),(120.8824668,14.2048105),(120.8824172,14.2049843),(120.8824439,14.2052284),(120.8825771,14.2056023),(120.8827407,14.2058877),(120.8826671,14.2065457),(120.8822091,14.2071561),(120.8816285,14.2078436),(120.8791405,14.2068498),(120.8793255,14.2066748),(120.8794743,14.2064912),(120.8794878,14.2063119),(120.8794337,14.2060976),(120.8795014,14.2058571),(120.8796638,14.2057478),(120.8798623,14.2056385),(120.8799570,14.2054898),(120.8798938,14.2052536),(120.8797495,14.2051049),(120.8797044,14.2049082),(120.8796818,14.2047070),(120.8796006,14.2045583),(120.8796322,14.2042216),(120.8797044,14.2039548),(120.8799119,14.2036968),(120.8801239,14.2034170),(120.8803043,14.2032552),(120.8806607,14.2031415),(120.8810576,14.2029665),(120.8812651,14.2026692),(120.8814366,14.2022800),(120.8814005,14.2021269),(120.8811823,14.2019516),(120.8811195,14.2018025),(120.8810748,14.2016228),(120.8810576,14.2014316),(120.8809313,14.2011692),(120.8809184,14.2011033),(120.8796426,14.2009127),(120.8796924,14.2005406),(120.8794087,14.2004742),(120.8792939,14.2004473),(120.8792190,14.2007044),(120.8778503,14.2004637),(120.8782273,14.1989441),(120.8783794,14.1983308),(120.8792730,14.1980909),(120.8794425,14.1976115),(120.8792462,14.1974989),(120.8794766,14.1971244),(120.8799323,14.1964843),(120.8800399,14.1963721),(120.8801833,14.1961001),(120.8802005,14.1958167),(120.8801642,14.1955569),(120.8802183,14.1954928),(120.8803245,14.1955368),(120.8804743,14.1955989),(120.8805317,14.1956135),(120.8805978,14.1956294),(120.8806659,14.1956445),(120.8807216,14.1956551),(120.8808374,14.1957393),(120.8808732,14.1957382),(120.8809392,14.1957361),(120.8810762,14.1957301),(120.8811105,14.1957285),(120.8813729,14.1957073),(120.8815268,14.1957004),(120.8818044,14.1957085),(120.8819032,14.1957038),(120.8819909,14.1956997),(120.8821015,14.1956903),(120.8827647,14.1956196),(120.8827297,14.1959786),(120.8830721,14.1960753),(120.8837317,14.1961027),(120.8840168,14.1960483),(120.8841204,14.1960224),(120.8845547,14.1960429),(120.8851646,14.1961918),(120.8851284,14.1962673),(120.8855040,14.1963556),(120.8854795,14.1966039),(120.8853926,14.1970022),(120.8852719,14.1975550),(120.8863637,14.1977928),(120.8864468,14.1985268),(120.8864425,14.1985515))'::pg_catalog.polygon OPERATOR(pg_catalog.@>) pg_catalog.point(lon, lat)); $$;
+revoke all on function private.is_cvsu_campus_location(double precision,double precision) from public, anon;
+grant execute on function private.is_cvsu_campus_location(double precision,double precision) to authenticated;
+-- Preserve historical rows; all new and modified rows must satisfy this constraint.
+alter table public.posts add constraint posts_campus_coordinates check
+  (latitude is null or private.is_cvsu_campus_location(latitude, longitude)) not valid;
+
 commit;
