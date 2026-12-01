@@ -7,7 +7,6 @@ import AccountLoadError from '../../components/AccountLoadError'
 import Wordmark from '../../components/Wordmark'
 import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AUTH_WORDMARK_SIZE, AuthHero, authHeroLayout, isAuthSplit } from '../../components/AuthHero'
 import { StartupLoading } from '../../components/MotionUI'
-import { useState } from 'react'
 
 const PANEL_OVERLAP = 48
 
@@ -61,6 +60,7 @@ export default function Welcome() {
           </View>
         </View>
       </ScrollView>
+
     </View>
   )
 }

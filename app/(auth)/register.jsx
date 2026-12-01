@@ -2,11 +2,13 @@ import { useToast } from '../../components/Toast'
 import { MotionPressable } from '../../components/MotionUI'
 import { errorMessage } from '../../lib/errors'
 import { useState } from 'react'
-import { Text, TouchableOpacity } from 'react-native'
+import { Text, TouchableOpacity, View } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
 import { AuthDesign, AuthField, AuthNotice, authStyles } from '../../components/AuthDesign'
 import { useUser } from '../../hooks/useUser'
 import { validateSignup } from '../../lib/signup-validation'
+import TermsModal from '../../components/TermsModal'
 
 export default function Register() {
   const router = useRouter(); const toast = useToast()
@@ -18,10 +20,13 @@ export default function Register() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [showTerms, setShowTerms] = useState(false)
   async function submit() {
     setError('')
     let values
     try { values = validateSignup({ firstName, lastName, email, password, confirmPassword }) } catch (err) { setError(err.message); return }
+    if (!acceptedTerms) { setError('Please agree to the Terms and Conditions.'); return }
     setLoading(true)
     try {
       await register(values.email, password, values.firstName, values.lastName)
@@ -35,7 +40,15 @@ export default function Register() {
     <AuthField icon="mail-outline" placeholder="CVSU email" keyboardType="email-address" value={email} onChangeText={setEmail} />
     <AuthField icon="lock-closed-outline" placeholder="Password" password value={password} onChangeText={setPassword} />
     <AuthField icon="lock-closed-outline" placeholder="Confirm password" password value={confirmPassword} onChangeText={setConfirmPassword} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8 }}>
+      <TouchableOpacity onPress={() => setAcceptedTerms(!acceptedTerms)} accessibilityRole="checkbox" accessibilityLabel="Agree to the Terms and Conditions" accessibilityState={{ checked: acceptedTerms }} hitSlop={8} style={{ padding: 4 }}>
+        <Ionicons name={acceptedTerms ? 'checkbox' : 'square-outline'} size={23} color="#14551e" />
+      </TouchableOpacity>
+      <Text style={{ flex: 1, color: '#625a52', fontSize: 14, lineHeight: 20 }}>I agree to the <Text accessibilityRole="link" onPress={() => setShowTerms(true)} style={{ color: '#14551e', fontWeight: '700' }}>Terms and Conditions</Text></Text>
+    </View>
+    <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
     {!!error && <AuthNotice error>{error}</AuthNotice>}
+
     <MotionPressable style={authStyles.button} disabled={loading} onPress={submit} accessibilityRole="button"><Text style={authStyles.buttonText}>{loading ? 'Creating account…' : 'Create account'}</Text></MotionPressable>
     <Text style={authStyles.footer}>Already have an account? <Text style={authStyles.link} onPress={() => router.replace('/login')}>Log in</Text></Text>
   </AuthDesign>

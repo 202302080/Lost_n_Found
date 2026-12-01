@@ -29,6 +29,7 @@ export default function Login() {
     <AuthField icon="lock-closed-outline" placeholder="Password" password value={password} onChangeText={setPassword} />
     {error && <View><AuthNotice error>{error.message}</AuthNotice>{error.unverified && <Text accessibilityRole="link" style={authStyles.link} onPress={() => router.push({ pathname: '/verify', params: { email: email.trim().toLowerCase() } })}>Verify your email</Text>}</View>}
     <Text accessibilityRole="link" style={[authStyles.link, authStyles.forgot]} onPress={() => router.push({ pathname: '/reset-password', params: { email: email.trim().toLowerCase() } })}>Forgot password?</Text>
+
     <MotionPressable style={authStyles.button} disabled={loading} onPress={submit} accessibilityRole="button"><Text style={authStyles.buttonText}>{loading ? 'Logging in…' : 'Log in'}</Text></MotionPressable>
     <Text style={authStyles.footer}>New here? <Text style={authStyles.link} onPress={() => router.replace('/register')}>Sign up</Text></Text>
   </AuthDesign>

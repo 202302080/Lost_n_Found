@@ -4,7 +4,6 @@ import { Ionicons } from '@expo/vector-icons'
 
 import ThemedText from './ThemedText'
 import PostOptionsMenu from './PostOptionsMenu'
-import { DEFAULT_AVATAR } from '../lib/data'
 import { useUser } from '../hooks/useUser'
 
 export const TYPE_THEME = {
@@ -35,7 +34,7 @@ export const formatPost = (post) => ({
     time: formatTime(post.created_at),
     location: post.location || 'Not specified',
     description: post.description || 'No description',
-    avatar: post.avatar || DEFAULT_AVATAR,
+    avatar: post.avatar || null,
     image: post.imageUrl || null,
 })
 
@@ -54,7 +53,7 @@ const PostCard = ({ item, onDeleted, onViewContact, style }) => {
         <View style={[styles.card, style]}>
             {/* Poster */}
             <View style={styles.header}>
-                <Image source={{ uri: item.avatar }} style={styles.avatar} />
+                {item.avatar ? <Image source={{ uri: item.avatar }} style={styles.avatar} /> : <View style={[styles.avatar, { backgroundColor: '#e3ebdc', alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="person" size={22} color="#205733" /></View>}
                 <View style={{ flex: 1, marginLeft: 10 }}>
                     <ThemedText style={styles.userName} numberOfLines={1}>{item.user}</ThemedText>
                     <ThemedText style={styles.timestamp}>{item.time}</ThemedText>

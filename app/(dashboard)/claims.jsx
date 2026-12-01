@@ -1,34 +1,76 @@
 import { errorMessage } from '../../lib/errors'
-import { useCallback, useState } from 'react'
-import { FlatList, Text, TouchableOpacity, View } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FlatList, Keyboard, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
-import { PostListSkeleton } from '../../components/MotionUI'
+import { MotionChoice, PostListSkeleton } from '../../components/MotionUI'
+import MapSheet from '../../components/MapSheet'
+import FilterDateField from '../../components/FilterDateField'
+import { postDateBound } from '../../lib/postDateFilter'
 import { C, ui } from '../../components/AppUI'
 import { useUser } from '../../hooks/useUser'
 import { supabase } from '../../lib/supabase'
 
-const PAGE_SIZE = 30
+const PAGE_SIZE = 100
 const nameOf = p => `${p?.first_name || ''} ${p?.last_name || ''}`.trim() || 'CVSU user'
+const statuses = [['all', 'All statuses'], ['pending', 'Pending'], ['accepted', 'Accepted'], ['completed', 'Returned'], ['rejected', 'Declined'], ['cancelled', 'Cancelled']]
 
-export default function Claims({ onBack }) {
-  const router = useRouter(); const insets = useSafeAreaInsets(); const { user } = useUser(); 
+export default function Claims({ onBack, postSpecific = false, archived = false }) {
+  const router = useRouter(); const { postId, postTitle, archive } = useLocalSearchParams(); const isArchive = archived || archive === '1'; const selectedPostId = postSpecific && typeof postId === 'string' ? postId : null; const { user } = useUser()
+  const availableStatuses = statuses.filter(([value]) => value === 'all' || (isArchive ? ['completed', 'rejected', 'cancelled'] : ['pending', 'accepted']).includes(value))
   const [claims, setClaims] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(false)
+  const [search, setSearch] = useState(''); const [queryText, setQueryText] = useState(''); const [status, setStatus] = useState('all'); const [filterOpen, setFilterOpen] = useState(false)
+  const [type, setType] = useState('all'); const [draftType, setDraftType] = useState('all'); const [draftStatus, setDraftStatus] = useState('all')
+  useEffect(() => { setStatus('all'); setDraftStatus('all') }, [isArchive])
+  const emptyRange = { startDate: '', startTime: '', endDate: '', endTime: '' }
+  const [dateRange, setDateRange] = useState({ ...emptyRange, from: null, before: null }); const [draftRange, setDraftRange] = useState(emptyRange); const [dateError, setDateError] = useState('')
+  function openFilters() { Keyboard.dismiss(); setDraftType(type); setDraftStatus(status); setDraftRange(dateRange); setDateError(''); setFilterOpen(true) }
+  const requestId = useRef(0)
+  useEffect(() => { const timer = setTimeout(() => setQueryText(search.trim()), 350); return () => clearTimeout(timer) }, [search])
   const load = useCallback(async (next = 0) => {
-    setLoading(true); setError('')
+    const request = ++requestId.current; setLoading(true); setError('')
     try {
-      const { data, error: err } = await supabase.from('post_claims').select('*,posts(id,item,type,status),poster:profiles!post_claims_poster_id_fkey(first_name,last_name),requester:profiles!post_claims_requester_id_fkey(first_name,last_name)').order('created_at', { ascending: false }).order('id', { ascending: false }).range(next * PAGE_SIZE, (next + 1) * PAGE_SIZE - 1)
+      if (postSpecific && !selectedPostId) throw new Error('This post is unavailable.')
+      let query = supabase.from('post_claims').select('*,posts!inner(id,item,type,status),poster:profiles!post_claims_poster_id_fkey(first_name,last_name),requester:profiles!post_claims_requester_id_fkey(first_name,last_name)').order('created_at', { ascending: false }).order('id', { ascending: false }).range(next * PAGE_SIZE, (next + 1) * PAGE_SIZE - 1)
+      if (selectedPostId) query = query.eq('post_id', selectedPostId)
+      query = query.in('status', isArchive ? ['completed', 'rejected', 'cancelled'] : ['pending', 'accepted'])
+      if (status !== 'all') query = query.eq('status', status)
+      if (!postSpecific && type !== 'all') query = query.eq('posts.type', type)
+      if (dateRange.from) query = query.gte('created_at', dateRange.from)
+      if (dateRange.before) query = query.lt('created_at', dateRange.before)
+      if (queryText) query = query.ilike(postSpecific ? 'details' : 'posts.item', `%${queryText.replace(/[%_\\]/g, '\\$&')}%`)
+      const { data, error: err } = await query
       if (err) throw err
+      if (request !== requestId.current) return
       setClaims(prev => next ? [...prev, ...data] : data); setPage(next); setMore(data.length === PAGE_SIZE)
-    } catch (e) { setError(errorMessage(e, 'Could not load requests. Please try again.')) } finally { setLoading(false) }
-  }, [])
+    } catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load requests. Please try again.')) } finally { if (request === requestId.current) setLoading(false) }
+  }, [selectedPostId, postSpecific, isArchive, status, type, queryText, dateRange.from, dateRange.before])
   useFocusEffect(useCallback(() => { load() }, [load]))
-  return <View style={ui.page}><FlatList data={claims} keyExtractor={item => item.id} contentContainerStyle={[ui.content, { paddingTop: insets.top + 14, flexGrow: 1 }]} refreshing={loading && page === 0} onRefresh={() => load()}
-    ListHeaderComponent={<><View style={[ui.row, { justifyContent: 'space-between', marginBottom: 18 }]}><TouchableOpacity onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/profile'))} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={23} color={C.text} /></TouchableOpacity><Text style={[ui.heading, { fontSize: 19 }]}>Requests & handovers</Text><View style={{ width: 23 }} /></View><Text style={[ui.muted, { lineHeight: 20, marginBottom: 16 }]}>Review requests and confirm after the item has been handed over.</Text>{!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => load()} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: "700" }}>Try again</Text></TouchableOpacity></View>}</>}
-    renderItem={({ item }) => { const own = item.poster_id === user.id; const post = item.posts; const other = own ? item.requester : item.poster; return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View request for ${post?.item || 'post'}`} onPress={() => router.push({ pathname: '/(dashboard)/request/[id]', params: { id: item.id } })} style={[ui.card, { padding: 14 }]}><View style={[ui.row, { justifyContent: 'space-between', gap: 10 }]}><View style={{ flex: 1 }}><Text style={[ui.heading, { fontSize: 17 }]}>{post?.item || 'Post'}</Text><Text style={[ui.muted, { marginTop: 4 }]}>{own ? 'Request from' : 'Request to'} {nameOf(other)}</Text></View><Ionicons name="chevron-forward" size={20} color={C.muted} /></View><Text style={{ color: C.green, fontWeight: '700', marginTop: 12, textTransform: 'capitalize' }}>{item.status === 'completed' ? 'Returned' : item.status}</Text><Text numberOfLines={2} style={{ color: C.text, marginTop: 8, lineHeight: 20 }}>{item.details}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 8 }]}>{new Date(item.created_at).toLocaleString()}</Text></TouchableOpacity> }}
-    ListEmptyComponent={!loading && !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 24 }]}>No requests yet. Responses to your posts and requests you send will appear here.</Text> : null}
+  const groups = claims.reduce((result, claim) => {
+    if (!result.some(group => group.id === claim.post_id)) result.push({ id: claim.post_id, title: claim.posts?.item || 'Post', type: claim.posts?.type })
+    return result
+  }, [])
+  const display = postSpecific ? claims : groups
+  const hasFilter = !!search.trim() || status !== 'all' || (!postSpecific && type !== 'all') || !!(dateRange.from || dateRange.before)
+  return <View style={ui.page}><FlatList data={display} keyExtractor={item => item.id} contentContainerStyle={[ui.content, { paddingTop: 14, flexGrow: 1 }]} refreshing={loading && page === 0} onRefresh={() => load()} keyboardShouldPersistTaps="handled"
+    ListHeaderComponent={<><View style={[ui.row, { gap: 12, marginBottom: 18 }]}><TouchableOpacity onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace(postSpecific ? '/(dashboard)/claims' : '/(dashboard)/profile'))} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={[ui.heading, { flex: 1, fontSize: 19 }]}>{postSpecific ? (isArchive ? 'Archived requests' : 'Post requests') : (isArchive ? 'Request archive' : 'Requests & handovers')}</Text>{!isArchive && <TouchableOpacity accessibilityRole="button" accessibilityLabel="View request archive" onPress={() => postSpecific ? router.push({ pathname: '/(dashboard)/post-requests', params: { postId: selectedPostId, postTitle: typeof postTitle === 'string' ? postTitle : '', archive: '1' } }) : router.push('/(dashboard)/request-archive')} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }}><Ionicons name="archive-outline" size={21} color={C.green} /></TouchableOpacity>}</View>
+      <Text style={[ui.muted, { lineHeight: 20, marginBottom: 16 }]}>{postSpecific ? `Requests for ${typeof postTitle === 'string' && postTitle ? postTitle : (claims[0]?.posts?.item || 'this post')}.` : 'Choose a post to review its requests.'}</Text>
+      <View style={[ui.row, { gap: 10, marginBottom: 12 }]}><View style={[ui.row, ui.input, { flex: 1, minWidth: 0 }]}><Ionicons name="search" size={20} color={C.muted} /><TextInput value={search} onChangeText={setSearch} placeholder={postSpecific ? 'Search responses' : 'Search posts'} placeholderTextColor={C.muted} accessibilityLabel={postSpecific ? 'Search request responses' : 'Search posts with requests'} style={{ flex: 1, minWidth: 0, marginLeft: 10, padding: 0, color: C.text, fontSize: 15 }} /></View><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Filter requests: ${statuses.find(item => item[0] === status)?.[1]}`} onPress={openFilters} style={[ui.input, { width: 46, height: 46, padding: 0, alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="options-outline" size={21} color={status === 'all' && !dateRange.from && !dateRange.before ? C.text : C.green} /></TouchableOpacity></View>
+      {!postSpecific && <View style={[ui.row, { borderWidth: 1, borderColor: C.line, borderRadius: 14, overflow: 'hidden', marginBottom: 16 }]}>{['all', 'lost', 'found'].map(value => <MotionChoice key={value} selected={type === value} activeColor={C.green} inactiveColor={C.bg} onPress={() => setType(value)} accessibilityRole="tab" accessibilityState={{ selected: type === value }} style={{ minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, borderRadius: 12 }}><Text style={{ color: type === value ? 'white' : C.text, fontWeight: '700', fontSize: 15, textTransform: 'capitalize' }}>{value}</Text></MotionChoice>)}</View>}
+      {status !== 'all' && <Text style={[ui.muted, { marginBottom: 12 }]}>Status: {statuses.find(item => item[0] === status)?.[1]}</Text>}
+      {!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => load()} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Try again</Text></TouchableOpacity></View>}</>}
+    renderItem={({ item }) => postSpecific ? (() => { const own = item.poster_id === user.id; const other = own ? item.requester : item.poster; return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View request ${own ? 'from' : 'to'} ${nameOf(other)}`} onPress={() => router.push({ pathname: '/(dashboard)/request/[id]', params: { id: item.id } })} style={[ui.card, { padding: 14 }]}><View style={[ui.row, { justifyContent: 'space-between', gap: 10 }]}><Text style={[ui.heading, { fontSize: 16, flex: 1 }]}>{own ? 'Request from' : 'Request to'} {nameOf(other)}</Text><Ionicons name="chevron-forward" size={20} color={C.muted} /></View><Text style={{ color: C.green, fontWeight: '700', marginTop: 10, textTransform: 'capitalize' }}>{item.status === 'completed' ? 'Returned' : item.status === 'rejected' ? 'Declined' : item.status}</Text><Text numberOfLines={2} style={{ color: C.text, marginTop: 8, lineHeight: 20 }}>{item.details}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 8 }]}>{new Date(item.created_at).toLocaleString()}</Text></TouchableOpacity> })() : <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View requests for ${item.title}`} onPress={() => router.push({ pathname: '/(dashboard)/post-requests', params: { postId: item.id, postTitle: item.title, archive: isArchive ? '1' : '0' } })} style={[ui.card, ui.row, { padding: 16, gap: 12 }]}><View style={{ width: 42, height: 42, borderRadius: 10, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={item.type === 'found' ? 'cube-outline' : 'search-outline'} size={22} color={C.green} /></View><View style={{ flex: 1, minWidth: 0 }}><Text style={[ui.heading, { fontSize: 16 }]} numberOfLines={2}>{item.title}</Text><Text style={[ui.muted, { marginTop: 4 }]}>{item.type === 'found' ? 'Found post' : 'Lost post'} · View requests</Text></View><Ionicons name="chevron-forward" size={20} color={C.muted} /></TouchableOpacity>}
+    ListEmptyComponent={!loading && !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 24 }]}>{hasFilter ? 'No matching requests. Try another search or status.' : isArchive ? 'Completed, declined, and cancelled requests will appear here.' : postSpecific ? 'No active requests for this post.' : 'No active requests yet. Responses to your posts and requests you send will appear here.'}</Text> : null}
     ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !claims.length ? <PostListSkeleton claims /> : null} />
-
+    <MapSheet visible={filterOpen} onClose={() => setFilterOpen(false)} title="Filters" footer={<TouchableOpacity style={ui.button} accessibilityRole="button" onPress={() => { try { const from = postDateBound(draftRange.startDate, draftRange.startTime); const before = postDateBound(draftRange.endDate, draftRange.endTime, true); if (from && before && from >= before) throw new Error('The start must be before the end.'); if (!postSpecific) setType(draftType); setStatus(draftStatus); setDateRange({ ...draftRange, from, before }); setFilterOpen(false) } catch (e) { setDateError(e.message) } }}><Text style={ui.buttonText}>Apply filters</Text></TouchableOpacity>}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }}>
+        <TouchableOpacity accessibilityRole="button" onPress={() => { setDraftType('all'); setDraftStatus('all'); setDraftRange(emptyRange); setDateError('') }} style={{ alignSelf: 'flex-end', paddingVertical: 8 }}><Text style={{ color: C.green, fontWeight: '700' }}>Reset</Text></TouchableOpacity>
+        {!postSpecific && <><Text style={{ color: C.text, fontSize: 14, fontWeight: '700', marginBottom: 8 }}>Post type</Text><View style={[ui.row, { gap: 8, flexWrap: 'wrap', marginBottom: 16 }]}>{[['all', 'All'], ['lost', 'Lost'], ['found', 'Found']].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: draftType === value }} onPress={() => setDraftType(value)} style={{ minHeight: 40, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1, borderColor: draftType === value ? C.green : C.line, backgroundColor: draftType === value ? C.sage : C.card, justifyContent: 'center' }}><Text style={{ color: draftType === value ? C.green : C.text, fontWeight: draftType === value ? '700' : '500' }}>{label}</Text></TouchableOpacity>)}</View></>}
+        <Text style={{ color: C.text, fontSize: 14, fontWeight: '700', marginBottom: 8 }}>Request status</Text><View style={[ui.row, { gap: 8, flexWrap: 'wrap' }]}>{availableStatuses.map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: draftStatus === value }} onPress={() => setDraftStatus(value)} style={{ minHeight: 40, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1, borderColor: draftStatus === value ? C.green : C.line, backgroundColor: draftStatus === value ? C.sage : C.card, justifyContent: 'center' }}><Text style={{ color: draftStatus === value ? C.green : C.text, fontWeight: draftStatus === value ? '700' : '500' }}>{label}</Text></TouchableOpacity>)}</View>
+        <Text style={{ color: C.text, fontSize: 14, fontWeight: '700', marginTop: 18, marginBottom: 4 }}>Date and time requested</Text><Text style={[ui.muted, { fontSize: 12, marginBottom: 10 }]}>Optional ? uses your local time</Text>
+        {[["From", "startDate", "startTime"], ["To", "endDate", "endTime"]].map(([label, dateKey, timeKey]) => <FilterDateField key={label} label={label} date={draftRange[dateKey]} time={draftRange[timeKey]} onChange={({ date, time }) => { setDraftRange(previous => ({ ...previous, [dateKey]: date, [timeKey]: time })); setDateError('') }} />)}
+        {!!dateError && <Text style={ui.error} accessibilityLiveRegion="polite">{dateError}</Text>}
+      </ScrollView>
+    </MapSheet>
   </View>
 }

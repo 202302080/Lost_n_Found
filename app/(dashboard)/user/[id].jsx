@@ -1,4 +1,4 @@
-﻿import { useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { FlatList, Text, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -28,7 +28,7 @@ export default function MemberProfile() {
     finally { setLoading(false) }
   }, [id])
   useFocusEffect(useCallback(() => { load(0) }, [load]))
-  return <View style={ui.page}><FlatList data={posts} keyExtractor={post => post.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: insets.top + 14, paddingBottom: Math.max(insets.bottom, 20), flexGrow: 1 }]}
+  return <View style={ui.page}><FlatList data={posts} keyExtractor={post => post.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: 14, paddingBottom: Math.max(insets.bottom, 20), flexGrow: 1 }]}
     ListHeaderComponent={<><View style={[ui.row, { gap: 14, marginBottom: 24 }]}><TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/feed')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={ui.heading}>Member profile</Text></View>{profile && <View style={{ alignItems: 'center', marginBottom: 26 }}><Avatar uri={profile.avatar} size={96} /><Text style={[ui.heading, { marginTop: 12, textAlign: 'center' }]}>{profile.name}</Text><Text style={[ui.muted, { marginTop: 4 }]}>CVSU community</Text></View>}{!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity style={[ui.outline, { marginBottom: 16 }]} onPress={() => load(0)} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Try again</Text></TouchableOpacity></View>}{profile && <Text style={[ui.heading, { fontSize: 18, marginBottom: 14 }]}>Active posts</Text>}</>}
     renderItem={({ item }) => <PostRow post={item} onPress={() => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } })} />}
     ListEmptyComponent={loading ? <PostListSkeleton count={2} /> : !error && profile ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 20 }]}>No active posts yet.</Text> : null}

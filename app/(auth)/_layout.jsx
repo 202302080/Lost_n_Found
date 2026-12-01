@@ -7,7 +7,7 @@ export default function Authlayout() {
   const reduceMotion = useReduceMotion()
   return (
     <>
-    <StatusBar style="auto" />
+    <StatusBar style="light" translucent backgroundColor="transparent" />
     <Stack 
         initialRouteName="index"
         screenOptions={{ headerShown: false, animation: reduceMotion ? 'none' : 'fade', animationDuration: 180 }}
