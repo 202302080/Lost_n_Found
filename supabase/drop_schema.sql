@@ -25,6 +25,8 @@ drop table if exists public.post_reports;
 drop table if exists public.posts;
 drop table if exists public.profiles;
 
+drop function if exists private.sync_post_images();
+drop function if exists private.valid_post_images(text[], uuid);
 drop function if exists private.create_profile();
 drop function if exists private.touch_updated_at();
 drop function if exists private.is_cvsu_campus_location(double precision,double precision);

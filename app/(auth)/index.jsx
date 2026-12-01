@@ -1,22 +1,25 @@
-import { ActivityIndicator, ImageBackground, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { Redirect, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUser } from '../../hooks/useUser'
 import AccountLoadError from '../../components/AccountLoadError'
 import Wordmark from '../../components/Wordmark'
+import { StartupLoading } from '../../components/MotionUI'
+import { useState } from 'react'
 
-import WelcomeHero from '../../assets/img/welcome-hero.png'
+import WelcomeHero from '../../assets/img/auth-welcome.png'
 
 export default function Welcome() {
   const router = useRouter()
   const { user, loading, sessionError, retrySession } = useUser()
-  const { height } = useWindowDimensions()
+  const { height, width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const heroHeight = Math.max(288, Math.round(height - 307 - insets.bottom))
-  const heroTop = insets.top + 12
+  const [panelHeight, setPanelHeight] = useState(0)
+  const heroHeight = panelHeight ? Math.max(288, Math.round(height - panelHeight + 48)) : Math.max(288, Math.round(height - 307 - insets.bottom))
+  const heroTop = insets.top + 4
 
-  if (loading) return <View style={styles.loading}><ActivityIndicator color="#fff8ec" /></View>
+  if (loading) return <StartupLoading />
   if (sessionError) return <AccountLoadError retry={retrySession} />
   if (user) return <Redirect href="/(dashboard)/feed" />
 
@@ -25,11 +28,12 @@ export default function Welcome() {
       <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.scroll} bounces={false}>
         <View style={[styles.page, { minHeight: height }]}>
-          <ImageBackground source={WelcomeHero} resizeMode="cover" imageStyle={{ transform: [{ translateY: heroHeight * 0.10 }, { scale: 1.04 }] }} style={[styles.hero, { height: heroHeight, paddingTop: heroTop }]} accessibilityLabel="Found IT! fox and dinosaur mascots in a campus landscape">
-            <Wordmark size={52} />
-          </ImageBackground>
+          <View style={[styles.hero, { height: heroHeight, paddingTop: heroTop }]}>
+            <Image source={WelcomeHero} resizeMode="cover" accessible={false} style={{ position: 'absolute', top: -Math.round(height * 0.08), width: Math.min(width, 600), height }} />
+            <Wordmark size={38} />
+          </View>
 
-          <View style={[styles.panel, { paddingBottom: Math.max(insets.bottom + 16, 24) }]}>
+          <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); setPanelHeight(previous => previous === next ? previous : next) }} style={[styles.panel, { paddingBottom: Math.max(insets.bottom + 16, 24) }]}>
             <View style={styles.headlineRow}>
               <View style={styles.raysLeft} accessibilityElementsHidden importantForAccessibility="no"><View style={styles.rayOne} /><View style={styles.rayTwo} /><View style={styles.rayThree} /></View>
               <Text style={styles.title}>Lost something?</Text>
@@ -53,7 +57,7 @@ const styles = StyleSheet.create({
   loading: { flex: 1, backgroundColor: '#285d2c', alignItems: 'center', justifyContent: 'center' },
   scroll: { flexGrow: 1, alignItems: 'center' },
   page: { width: '100%', maxWidth: 600, backgroundColor: '#fff9f1' },
-  hero: { alignItems: 'center', justifyContent: 'flex-start', overflow: 'hidden', backgroundColor: '#1c5720' },
+  hero: { alignItems: 'center', justifyContent: 'flex-start', overflow: 'hidden', backgroundColor: '#205a23' },
   panel: { marginTop: -48, backgroundColor: '#fff9f1', borderTopLeftRadius: 48, borderTopRightRadius: 48, paddingHorizontal: 24, paddingTop: 22, alignItems: 'center' },
   headlineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   title: { color: '#14551e', fontFamily: 'Nunito_900Black', fontSize: 36, textAlign: 'center', letterSpacing: -0.5, flexShrink: 1 },

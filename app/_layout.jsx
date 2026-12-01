@@ -4,6 +4,8 @@ import { Stack } from 'expo-router'
 import { NavigationBar } from 'expo-navigation-bar'
 import { StatusBar } from 'expo-status-bar'
 import { UserProvider } from '../contexts/UserContexts'
+import { StartupLoading } from '../components/MotionUI'
+import { ToastProvider } from '../components/Toast'
 import { useFonts, Nunito_400Regular, Nunito_700Bold, Nunito_900Black } from '@expo-google-fonts/nunito'
 
 const Rootlayout = () => {
@@ -16,11 +18,11 @@ const Rootlayout = () => {
     }, [])
 
     if (!fontsLoaded && !fontError && !fontWaitExpired) {
-        return <View style={{ flex: 1, backgroundColor: '#f9f6f1', alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color="#205733" /></View>
+        return <StartupLoading />
     }
 
     return (
-        <UserProvider>
+        <ToastProvider><UserProvider>
             <NavigationBar style="light" />
             <StatusBar style="auto" /> 
             <Stack screenOptions={{
@@ -30,7 +32,7 @@ const Rootlayout = () => {
                 <Stack.Screen name="(auth)" />
                 <Stack.Screen name="(dashboard)" />
             </Stack>
-        </UserProvider>
+        </UserProvider></ToastProvider>
     )
 }
 

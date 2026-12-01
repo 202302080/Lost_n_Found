@@ -1,48 +1,95 @@
-import { useState } from 'react'
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { useRef, useState } from 'react'
+import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { C, ui } from './AppUI'
+import { MotionChoice, MotionPressable } from './MotionUI'
 import MapPicker from './MapPicker'
+import PhotoPreview from './PhotoPreview'
 import { uploadImage, removeImage } from '../lib/data'
 import { supabase } from '../lib/supabase'
 import { useUser } from '../hooks/useUser'
 import { errorMessage } from '../lib/errors'
+import { useToast } from './Toast'
 
+const MAX_PHOTOS = 5
 export default function PostForm({ initial = null }) {
-  const { width } = useWindowDimensions(); const compact = width < 350
-  const router = useRouter(); const insets = useSafeAreaInsets(); const { user, notifyPostsChanged } = useUser()
+  const { width, fontScale } = useWindowDimensions()
+  const router = useRouter(); const insets = useSafeAreaInsets(); const { user, notifyPostsChanged } = useUser(); const toast = useToast()
   const [type, setType] = useState(initial?.type || 'lost'); const [item, setItem] = useState(initial?.item || ''); const [location, setLocation] = useState(initial?.location || ''); const [description, setDescription] = useState(initial?.description || ''); const [contact, setContact] = useState(initial?.contact || ''); const [messenger, setMessenger] = useState(initial?.messenger || '')
-  const [point, setPoint] = useState(initial?.latitude != null ? { latitude: initial.latitude, longitude: initial.longitude } : null); const [mapOpen, setMapOpen] = useState(false); const [asset, setAsset] = useState(null); const [removePhoto, setRemovePhoto] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
-  async function pick() { setError(''); try { const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.7 }); if (!r.canceled && r.assets?.[0]) { setAsset(r.assets[0]); setRemovePhoto(false) } } catch (err) { setError('Could not open your photos. Check photo permissions and try again.') } }
-  async function save() {
-    setError(''); if (![item, location, description, contact, messenger].every(x => x.trim())) return setError('Please fill in all required fields.')
-    setBusy(true); let uploaded = null
+  const [point, setPoint] = useState(initial?.latitude != null ? { latitude: initial.latitude, longitude: initial.longitude } : null)
+  const initialPaths = initial?.imagePaths || (initial?.image_path ? [initial.image_path] : [])
+  const [photos, setPhotos] = useState(() => initialPaths.map((path, index) => ({ path, uri: initial?.imageUrls?.[index] || (index === 0 ? initial?.imageUrl : null) })))
+  const [mapOpen, setMapOpen] = useState(false); const [previewIndex, setPreviewIndex] = useState(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
+  const [photoStripWidth, setPhotoStripWidth] = useState(0)
+  const picking = useRef(false)
+  const photoSize = Math.max(1, (photoStripWidth - 20) / 3)
+  const emptySlots = Math.max(0, 3 - photos.length - (photos.length < MAX_PHOTOS ? 1 : 0))
+  const fail = message => { setError(message); toast(message, 'error') }
+  const goBack = () => initial && router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')
+  async function pick() {
+    if (picking.current || photos.length >= MAX_PHOTOS) return
+    picking.current = true
+    setError('')
     try {
-      if (asset) uploaded = await uploadImage('post-images', user.id, asset)
-      const payload = { type, item: item.trim(), location: location.trim(), description: description.trim(), contact: contact.trim(), messenger: messenger.trim(), latitude: point?.latitude ?? null, longitude: point?.longitude ?? null, image_path: uploaded || (removePhoto ? null : initial?.image_path || null) }
-      const request = initial ? supabase.from('posts').update(payload).eq('id', initial.id) : supabase.from('posts').insert(payload)
-      const { error: err } = await request.select('id').single(); if (err) throw err
-      const oldPath = initial?.image_path; uploaded = null
-      if (oldPath && (asset || removePhoto)) await removeImage('post-images', oldPath)
-      setItem(''); setLocation(''); setDescription(''); setContact(''); setMessenger(''); setPoint(null); setAsset(null); setRemovePhoto(false); setType('lost'); notifyPostsChanged(); router.replace('/(dashboard)/feed')
-    } catch (err) { if (uploaded) console.warn('Post image may need cleanup after an uncertain save.'); setError(errorMessage(err, err?.message?.startsWith('Please choose') || err?.message?.startsWith('The selected image') ? err.message : 'Could not save your post. Please try again.')) } finally { setBusy(false) }
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: MAX_PHOTOS - photos.length, quality: 0.7 })
+      if (result.canceled || !result.assets?.length) return
+      if (result.assets.length > MAX_PHOTOS - photos.length) return fail('You can add up to 5 photos.')
+      if (result.assets.some(asset => asset.mimeType && !['image/jpeg', 'image/png', 'image/webp'].includes(asset.mimeType))) return fail('Please choose JPEG, PNG or WebP images.')
+      if (result.assets.some(asset => asset.fileSize > 10 * 1024 * 1024)) return fail('Each photo must be 10 MB or less.')
+      setPhotos(previous => [...previous, ...result.assets.map(asset => ({ uri: asset.uri, asset }))])
+    } catch { fail('Could not open your photos. Check photo permissions and try again.') }
+    finally { picking.current = false }
   }
-  return <KeyboardAvoidingView style={ui.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingTop: insets.top + 14 }]}><View style={[ui.row, { marginBottom: 18, justifyContent: 'space-between' }]}><TouchableOpacity onPress={() => initial && router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="arrow-back" size={22} color={C.text} /></TouchableOpacity><Text style={[ui.heading, { fontSize: 19 }]}>{initial ? 'Edit post' : 'Create post'}</Text><View style={{ width: 22 }} /></View>
-    <View style={[ui.row, { gap: 8 }]}>{['lost', 'found'].map(v => <TouchableOpacity key={v} accessibilityRole="radio" accessibilityState={{ checked: type === v }} style={{ flex: 1, minHeight: 44, flexDirection: 'row', gap: 9, justifyContent: 'center', alignItems: 'center', borderRadius: 11, backgroundColor: v === 'lost' ? C.orange : C.sage }} onPress={() => setType(v)}><Ionicons name={type === v ? 'radio-button-on' : 'radio-button-off'} size={19} color={v === 'lost' ? '#d86c1b' : C.green} /><Text style={{ fontWeight: '700', color: v === 'lost' ? '#853006' : C.text, textTransform: 'capitalize' }}>{v}</Text></TouchableOpacity>)}</View>
-    <TouchableOpacity onPress={pick} style={{ marginTop: 16, minHeight: 76, flexDirection: 'row', gap: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#b8bbb2', borderRadius: 12 }}>
-      {asset || (initial?.imageUrl && !removePhoto) ? <Image source={{ uri: asset?.uri || initial.imageUrl }} style={{ width: 62, height: 56, borderRadius: 8 }} /> : <Ionicons name="image-outline" size={28} color={C.text} />}
-      <View><Text style={{ fontWeight: '700', color: C.text }}>{asset || (initial?.imageUrl && !removePhoto) ? 'Change photo' : 'Add photo'}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>JPEG, PNG or WebP, up to 10 MB</Text></View>
-    </TouchableOpacity>
-    {(asset || (initial?.imageUrl && !removePhoto)) && <Text onPress={() => { setAsset(null); setRemovePhoto(true) }} style={{ color: '#9b3429', marginTop: 8 }}>Remove photo</Text>}
-    <Text style={ui.label}>Item *</Text><TextInput style={ui.input} value={item} onChangeText={setItem} maxLength={160} placeholder="e.g., Wallet, ID, umbrella" />
-    <Text style={ui.label}>Location *</Text><View style={{ flexDirection: compact ? 'column' : 'row', gap: 8 }}><TextInput style={[ui.input, { flex: compact ? undefined : 1 }]} value={location} onChangeText={setLocation} maxLength={200} placeholder="e.g., Main Building, Library" /><TouchableOpacity onPress={() => setMapOpen(true)} style={[ui.outline, { flexDirection: 'row', gap: 6, backgroundColor: C.sage, borderColor: C.sage }]}><Ionicons name="map-outline" size={18} color={C.green} /><Text style={{ color: C.green, fontWeight: '600', fontSize: 13 }}>{point ? 'Change pin' : 'Choose on map'}</Text></TouchableOpacity></View>{point && <Text onPress={() => setPoint(null)} style={{ color: '#9b3429', marginTop: 6 }}>Remove map pin</Text>}
-    <Text style={ui.label}>Description *</Text><TextInput style={[ui.input, { minHeight: 65, textAlignVertical: 'top' }]} multiline value={description} onChangeText={setDescription} maxLength={4000} placeholder="Brief details" />
-    <Text style={ui.label}>Contact number *</Text><TextInput style={ui.input} value={contact} onChangeText={setContact} maxLength={120} keyboardType="phone-pad" placeholder="Contact number" />
-    <Text style={ui.label}>Messenger *</Text><TextInput style={ui.input} value={messenger} onChangeText={setMessenger} maxLength={200} placeholder="Messenger name" />
-    {!!error && <Text style={ui.error}>{error}</Text>}<TouchableOpacity disabled={busy} onPress={save} style={[ui.button, { marginTop: 18 }]}>{busy ? <ActivityIndicator color="white" /> : <Text style={ui.buttonText}>{initial ? 'Save changes' : 'Post item'}</Text>}</TouchableOpacity>
+  async function save() {
+    setError('')
+    if (![item, location, description, contact, messenger].every(value => value.trim())) return fail('Please fill in all required fields.')
+    setBusy(true); const uploaded = []; let writeStarted = false
+    try {
+      const paths = []
+      for (const photo of photos) {
+        if (photo.path) paths.push(photo.path)
+        else { const path = await uploadImage('post-images', user.id, photo.asset); uploaded.push(path); paths.push(path) }
+      }
+      const payload = { type, item: item.trim(), location: location.trim(), description: description.trim(), contact: contact.trim(), messenger: messenger.trim(), latitude: point?.latitude ?? null, longitude: point?.longitude ?? null, image_paths: paths, image_path: paths[0] || null }
+      const request = initial ? supabase.from('posts').update(payload).eq('id', initial.id) : supabase.from('posts').insert(payload)
+      writeStarted = true
+      const { error: err } = await request.select('id').single(); if (err) throw err
+      await Promise.all(initialPaths.filter(path => !paths.includes(path)).map(path => removeImage('post-images', path)))
+      setItem(''); setLocation(''); setDescription(''); setContact(''); setMessenger(''); setPoint(null); setPhotos([]); setType('lost'); notifyPostsChanged(); router.replace('/(dashboard)/feed'); toast(initial ? 'Post updated.' : 'Post published.')
+    } catch (err) {
+      if (!writeStarted) await Promise.all(uploaded.map(path => removeImage('post-images', path)))
+      else if (uploaded.length) console.warn('Post photos may need cleanup after an uncertain save.')
+      const message = errorMessage(err, err?.message?.startsWith('Please choose') || err?.message?.startsWith('The selected image') || err?.message?.startsWith('Could not prepare') ? err.message : 'Could not save your post. Please try again.')
+      setError(message); toast(message, 'error')
+    } finally { setBusy(false) }
+  }
+  const stackChoices = width < 320 || fontScale > 1.45
+  return <KeyboardAvoidingView style={ui.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={[ui.row, { paddingTop: insets.top + 10, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }]}><TouchableOpacity onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={[ui.heading, { fontSize: 19 }]}>{initial ? 'Edit post' : 'Create post'}</Text></View>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingBottom: 20 }]}>
+      <Text style={[ui.heading, { fontSize: 17, marginBottom: 10 }]}>What are you reporting?</Text>
+      <View style={{ flexDirection: stackChoices ? 'column' : 'row', gap: 10 }}>{['lost', 'found'].map(value => <MotionChoice key={value} selected={type === value} activeColor={C.sage} inactiveColor={C.card} accessibilityRole="radio" accessibilityState={{ checked: type === value }} onPress={() => setType(value)} style={{ minHeight: 92, borderWidth: 1, borderColor: type === value ? C.green : C.line, borderRadius: 12, padding: 12, justifyContent: 'center' }}><View style={[ui.row, { gap: 8 }]}><Ionicons name={value === 'lost' ? 'search-outline' : 'cube-outline'} size={22} color={C.green} /><Text style={{ fontSize: 16, fontWeight: '700', color: C.text, flex: 1 }}>{value === 'lost' ? 'Lost' : 'Found'}</Text><Ionicons name={type === value ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={type === value ? C.green : C.muted} /></View><Text style={[ui.muted, { marginTop: 6, lineHeight: 18 }]}>{value === 'lost' ? 'I lost an item' : 'I found an item'}</Text></MotionChoice>)}</View>
+      <Text style={[ui.heading, { fontSize: 17, marginTop: 20, marginBottom: 10 }]}>Photos ({photos.length} of {MAX_PHOTOS})</Text>
+      <View onLayout={event => setPhotoStripWidth(event.nativeEvent.layout.width)}>
+        {photoStripWidth > 0 && <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10, paddingBottom: 8 }}>
+          {photos.map((photo, index) => <View key={photo.path || `${photo.uri}-${index}`} style={{ width: photoSize, height: photoSize }}><TouchableOpacity onPress={() => setPreviewIndex(index)} accessibilityRole="button" accessibilityLabel={`Preview photo ${index + 1}`} style={{ flex: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: C.line }}>{photo.uri ? <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} /> : <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}><Ionicons name="image-outline" color={C.muted} size={26} /></View>}</TouchableOpacity><TouchableOpacity onPress={() => setPhotos(previous => previous.filter((_, i) => i !== index))} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`} hitSlop={6} style={{ position: 'absolute', right: 4, top: 4, width: 32, height: 32, borderRadius: 16, backgroundColor: 'white', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="close" size={20} color={C.text} /></TouchableOpacity></View>)}
+          {photos.length < MAX_PHOTOS && <TouchableOpacity onPress={pick} accessibilityRole="button" accessibilityLabel="Add photos" style={{ width: photoSize, height: photoSize, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: C.green, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center', gap: 4 }}><Ionicons name="add" size={28} color={C.green} /><Text style={{ color: C.green, fontWeight: '600', textAlign: 'center' }}>Add photo</Text></TouchableOpacity>}
+          {Array.from({ length: emptySlots }, (_, index) => <View key={`empty-${index}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: photoSize, height: photoSize, borderRadius: 12, backgroundColor: '#e9e9e6', alignItems: 'center', justifyContent: 'center' }}><Ionicons name="image-outline" size={26} color="#a6aaa5" /></View>)}
+        </ScrollView>}
+      </View>
+      <Text style={[ui.muted, { fontSize: 12, lineHeight: 18 }]}>JPEG, PNG or WebP, up to 10 MB each. Tap to preview.{photos.length >= 3 ? ' Swipe to see more.' : ''}</Text>
+      <Text style={ui.label}>Item <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={item} onChangeText={setItem} maxLength={160} placeholder="e.g., Wallet, ID, umbrella" />
+      <Text style={ui.label}>Description <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={[ui.input, { minHeight: 80, textAlignVertical: 'top' }]} multiline value={description} onChangeText={setDescription} maxLength={4000} placeholder="Brief details" />
+      <Text style={ui.label}>Location <Text style={{ color: '#b42318' }}>*</Text></Text><View style={[ui.row, { gap: 8 }]}><TextInput style={[ui.input, { flex: 1, minWidth: 0 }]} value={location} onChangeText={setLocation} maxLength={200} placeholder="e.g., Main Building" /><TouchableOpacity onPress={() => setMapOpen(true)} accessibilityRole="button" accessibilityLabel={point ? 'Change map pin' : 'Choose location on map'} style={[ui.outline, { width: 48, minHeight: 48, paddingHorizontal: 0, backgroundColor: C.sage, borderColor: C.sage }]}><Ionicons name="map-outline" size={22} color={C.green} /></TouchableOpacity></View>
+      {point ? <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', marginTop: 8, backgroundColor: C.sage, borderRadius: 10, paddingLeft: 10 }}><Ionicons name="location" size={16} color={C.green} /><Text style={{ color: C.green, fontWeight: '600', marginLeft: 6 }}>Map pin added</Text><TouchableOpacity onPress={() => setPoint(null)} accessibilityRole="button" accessibilityLabel="Remove map pin" hitSlop={6} style={{ padding: 10 }}><Ionicons name="close" size={18} color={C.green} /></TouchableOpacity></View> : <Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>Map pin is optional.</Text>}
+      <Text style={ui.label}>Contact number <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={contact} onChangeText={setContact} maxLength={120} keyboardType="phone-pad" placeholder="Contact number" />
+      <Text style={ui.label}>Messenger <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={messenger} onChangeText={setMessenger} maxLength={200} placeholder="Messenger name" />
+    </ScrollView>
+    <View style={{ borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 10) }}><View style={{ width: '100%', maxWidth: 620, alignSelf: 'center', gap: 8 }}>{!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}<MotionPressable disabled={busy} onPress={save} style={ui.button} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Saving...' : initial ? 'Save changes' : 'Post item'}</Text></MotionPressable><TouchableOpacity disabled={busy} onPress={goBack} accessibilityRole="button" style={ui.outline}><Text style={{ color: C.green, fontWeight: '700' }}>Back</Text></TouchableOpacity></View></View>
     <MapPicker key={`${point?.latitude ?? 'new'}-${point?.longitude ?? 'new'}-${mapOpen}`} visible={mapOpen} value={point} onClose={() => setMapOpen(false)} onSelect={setPoint} />
-  </ScrollView></KeyboardAvoidingView>
+    <PhotoPreview photos={photos.map(photo => photo.uri)} index={previewIndex} onClose={() => setPreviewIndex(null)} />
+  </KeyboardAvoidingView>
 }

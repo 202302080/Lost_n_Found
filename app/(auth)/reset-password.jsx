@@ -1,57 +1,93 @@
+import { useToast } from '../../components/Toast'
+import { MotionPressable } from '../../components/MotionUI'
 import { errorMessage } from '../../lib/errors'
 import { useState } from 'react'
-import { Text, TouchableOpacity, View } from 'react-native'
+import { Text, TouchableOpacity } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { AuthDesign, AuthField, authStyles } from '../../components/AuthDesign'
+import { AuthDesign, AuthField, AuthNotice, authStyles } from '../../components/AuthDesign'
 import { supabase } from '../../lib/supabase'
 import { normalizeCvsuEmail } from '../../lib/signup-validation'
 
 export default function ResetPassword() {
   const params = useLocalSearchParams()
-  const router = useRouter()
+  const router = useRouter(); const toast = useToast()
   const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '')
+  const [step, setStep] = useState('email')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [verified, setVerified] = useState(false)
   const [message, setMessage] = useState(null)
 
   async function sendCode() {
-    setMessage(null); setBusy(true)
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(normalizeCvsuEmail(email))
-      if (error) throw error
-      setMessage({ text: 'If this account exists, a recovery code will be sent to your email.' })
-    } catch (error) { setMessage({ error: true, text: errorMessage(error, 'Could not complete this request. Please try again.') }) }
-    finally { setBusy(false) }
-  }
-  async function savePassword() {
     setMessage(null)
-    if (!verified && !code.trim()) return setMessage({ error: true, text: 'Enter your recovery code.' })
-    if (password.length < 8) return setMessage({ error: true, text: 'Use a password of at least 8 characters.' })
+    let normalized
+    try { normalized = normalizeCvsuEmail(email) } catch (error) { setMessage({ error: true, text: error.message }); return }
     setBusy(true)
     try {
-      if (!verified) {
-        const { error } = await supabase.auth.verifyOtp({ email: normalizeCvsuEmail(email), token: code.trim(), type: 'recovery' })
-        if (error) throw error
-        setVerified(true)
-      }
+      const { error } = await supabase.auth.resetPasswordForEmail(normalized)
+      if (error) throw error
+      setEmail(normalized)
+      if (step === 'code') toast('If an account exists, another recovery code has been sent.')
+      setStep('code')
+    } catch (error) { const text = errorMessage(error, 'Could not send a recovery code. Please try again.'); setMessage({ error: true, text }); toast(text, 'error') }
+    finally { setBusy(false) }
+  }
+
+  async function verifyCode() {
+    setMessage(null)
+    if (!code.trim()) return setMessage({ error: true, text: 'Enter your recovery code.' })
+    setBusy(true)
+    try {
+      const { error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: 'recovery' })
+      if (error) throw error
+      setStep('password')
+    } catch (error) { const text = errorMessage(error, 'Could not verify your code. Please try again.'); setMessage({ error: true, text }); toast(text, 'error') }
+    finally { setBusy(false) }
+  }
+
+  async function savePassword() {
+    setMessage(null)
+    if (password.length < 8) return setMessage({ error: true, text: 'Use a password of at least 8 characters.' })
+    if (password !== confirmPassword) return setMessage({ error: true, text: 'Passwords do not match.' })
+    setBusy(true)
+    try {
       const { error } = await supabase.auth.updateUser({ password })
       if (error) throw error
       const { error: signOutError } = await supabase.auth.signOut()
-      if (signOutError) { setMessage({ text: 'Your password was changed, but we could not log you out. Please log out manually.' }); return }
+      if (signOutError) { setMessage({ error: true, text: 'Your password was changed, but we could not log you out. Please log out manually.' }); return }
       router.replace({ pathname: '/login', params: { passwordReset: '1' } })
-    } catch (error) { setMessage({ error: true, text: errorMessage(error, 'Could not complete this request. Please try again.') }) }
+    } catch (error) {
+      if (error?.code === 'session_not_found' || error?.name === 'AuthSessionMissingError') setStep('email')
+      const text = errorMessage(error, 'Could not update your password. Please try again.'); setMessage({ error: true, text }); toast(text, 'error')
+    }
     finally { setBusy(false) }
   }
-  return <AuthDesign title="Reset your password" compact>
-    <Text style={authStyles.instructions}>Request a recovery code using your CVSU email, then choose a new password.</Text>
-    <AuthField icon="mail-outline" placeholder="CVSU email" keyboardType="email-address" value={email} onChangeText={setEmail} editable={!verified} />
-    {!verified && <View style={authStyles.secondaryRow}><Text accessibilityRole="button" disabled={busy} onPress={sendCode} style={authStyles.link}>Send recovery code</Text></View>}
-    <AuthField icon="key-outline" placeholder="Recovery code" keyboardType="number-pad" value={code} onChangeText={setCode} editable={!verified} />
-    <AuthField icon="lock-closed-outline" placeholder="New password" password value={password} onChangeText={setPassword} />
-    {message && <Text accessibilityLiveRegion="polite" style={message.error ? authStyles.error : authStyles.message}>{message.text}</Text>}
-    <TouchableOpacity style={authStyles.button} disabled={busy} onPress={savePassword} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Please wait…' : 'Change password'}</Text></TouchableOpacity>
-    <Text style={authStyles.footer}>Remembered your password? <Text accessibilityRole="link" onPress={() => router.replace('/login')} style={authStyles.link}>Log in</Text></Text>
+
+  function goBack() {
+    if (step === 'code') { setStep('email'); setCode(''); setMessage(null); return }
+    router.replace('/login')
+  }
+
+  return <AuthDesign title={step === 'email' ? 'Forgot password?' : step === 'code' ? 'Verify your code' : 'Create a new password'} scene={step === 'email' ? 'recovery' : step} compact onBack={goBack}>
+    {step === 'email' ? <>
+      <Text style={authStyles.instructions}>Enter your CVSU email and we will send you a recovery code.</Text>
+      <AuthField icon="mail-outline" placeholder="CVSU email" keyboardType="email-address" value={email} onChangeText={setEmail} />
+      {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}
+      <MotionPressable style={authStyles.button} disabled={busy} onPress={sendCode} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Sending...' : 'Send code'}</Text></MotionPressable>
+    </> : step === 'code' ? <>
+      <Text style={authStyles.instructions}>If an account exists for {email}, a recovery code has been sent. Enter it below.</Text>
+      <AuthField icon="key-outline" placeholder="Recovery code" keyboardType="number-pad" value={code} onChangeText={setCode} />
+      <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={sendCode} style={{ alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 8 }}><Text style={authStyles.link}>Resend code</Text></TouchableOpacity>
+      {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}
+      <MotionPressable style={authStyles.button} disabled={busy} onPress={verifyCode} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Verifying...' : 'Verify code'}</Text></MotionPressable>
+    </> : <>
+      <Text style={authStyles.instructions}>Choose a new password for your account.</Text>
+      <AuthField icon="lock-closed-outline" placeholder="New password" password value={password} onChangeText={setPassword} />
+      <AuthField icon="lock-closed-outline" placeholder="Confirm password" password value={confirmPassword} onChangeText={setConfirmPassword} />
+      {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}
+      <MotionPressable style={authStyles.button} disabled={busy} onPress={savePassword} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Please wait...' : 'Update password'}</Text></MotionPressable>
+    </>}
+    <Text style={authStyles.footer}><Text accessibilityRole="link" onPress={() => router.replace('/login')} style={authStyles.link}>Back to log in</Text></Text>
   </AuthDesign>
 }

@@ -49,3 +49,7 @@ State transitions are enforced by the database functions in the post-claims migr
 ## Campus map boundary
 
 Optional pins must be inside the OpenStreetMap outline for CvSU Don Severino de las Alas Campus, Indang: relation 9349270, version 9 (2025-11-20), https://www.openstreetmap.org/relation/9349270. Map data is copyright OpenStreetMap contributors and available under the Open Database License (https://www.openstreetmap.org/copyright). The outline is a community-maintained approximation, not an official survey. The migration uses a NOT VALID constraint to preserve historical rows, while enforcing the boundary for new and edited posts. Old outside-campus pins must be cleared or moved before their post can be edited. Pins are optional.
+
+## Multiple post photos
+
+Apply `migrations/20261203000000_post_images.sql` to an existing project before using the updated app. It preserves the existing `image_path` cover, backfills it into an ordered array, and permits up to five photos. New installs using `schema.sql` already include this change. Photos remain in the private `post-images` bucket. New uploads are resized to at most 1600 pixels on the longest side; JPEGs are compressed, while PNG output preserves transparency. Existing images are not recompressed. Existing users can still see the first image in older versions of the app. Failed or interrupted uploads can leave unreferenced objects that may require administrative cleanup.
