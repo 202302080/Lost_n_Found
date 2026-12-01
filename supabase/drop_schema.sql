@@ -18,6 +18,9 @@ drop policy if exists images_delete_own on storage.objects;
 -- The post table must be removed first because it references profiles.
 -- No CASCADE: unexpected dependencies cause the transaction to fail safely.
 drop function if exists public.create_post_claim(uuid,text);
+drop function if exists public.send_claim_message(uuid,text);
+drop function if exists public.get_own_post_contact(uuid);
+drop table if exists public.claim_messages;
 drop function if exists public.transition_post_claim(uuid,text);
 drop function if exists public.reopen_returned_post(uuid);
 drop table if exists public.post_claims;

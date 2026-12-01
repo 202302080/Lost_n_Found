@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { C, ui } from './AppUI'
 
 export function PageHeader({ title, onBack }) {
-  return <><View style={[ui.row, { paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: '#cbd9b8', marginBottom: 18 }]}><Ionicons name="location" size={29} color={C.green} /><View style={{ marginLeft: 7 }}><Text style={{ color: C.green, fontSize: 21, fontWeight: '800' }}>Found IT!</Text><Text style={{ color: C.text, fontSize: 11 }}>CVSU Campus Lost-and-Found</Text></View></View><View style={[ui.row, { gap: 12, marginBottom: 22 }]}>{onBack && <TouchableOpacity onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="arrow-back" size={24} color={C.text} /></TouchableOpacity>}<Text style={[ui.title, { fontSize: 24 }]}>{title}</Text></View></>
+  return <><View style={[ui.row, { paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: '#cbd9b8', marginBottom: 18 }]}><Ionicons name="location" size={29} color={C.green} /><View style={{ marginLeft: 7 }}><Text style={{ color: C.green, fontSize: 21, fontWeight: '800' }}>Found IT!</Text><Text style={{ color: C.text, fontSize: 11 }}>CVSU Campus Lost-and-Found</Text></View></View><View style={[ui.row, { gap: 12, marginBottom: 22 }]}>{onBack && <TouchableOpacity onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>}<Text style={[ui.title, { fontSize: 24 }]}>{title}</Text></View></>
 }
 export function Avatar({ uri, size = 104 }) {
   const [failed, setFailed] = useState(false)

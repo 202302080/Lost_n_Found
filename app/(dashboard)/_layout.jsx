@@ -20,8 +20,11 @@ export default function DashboardLayout() {
     <Tabs.Screen name="feed" options={{ title: 'Home', tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={23} color={color} /> }} />
     <Tabs.Screen name="create" options={{ title: 'Create', tabBarStyle: { display: 'none' }, tabBarIcon: () => <View style={{ backgroundColor: C.green, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="add" size={26} color="white" /></View> }} />
     <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? 'person' : 'person-outline'} size={23} color={color} /> }} />
+    <Tabs.Screen name="request/[id]" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' }, tabBarStyle: { display: 'none' } }} />
     <Tabs.Screen name="claims" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
     <Tabs.Screen name="my-posts" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    <Tabs.Screen name="post-history" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    <Tabs.Screen name="all-posts" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' }, tabBarStyle: { display: 'none' } }} />
     <Tabs.Screen name="edit-profile" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
     <Tabs.Screen name="settings" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
     <Tabs.Screen name="post/[id]" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' }, tabBarStyle: { display: 'none' } }} />

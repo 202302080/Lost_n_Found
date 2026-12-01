@@ -18,7 +18,7 @@ The hook checks the exact `cvsu.edu.ph` domain, case-insensitively, without allo
 
 ## Data and permissions
 
-`profiles` is created automatically for each Auth user using signup metadata for display names. Metadata is not used for authorization. `posts` contains both lost and found posts. Only verified CVSU users can read posts, profiles and images; the feed includes contact and messenger details. Each user can modify only their own profile and posts. Column grants prevent changing ownership and timestamps.
+`profiles` is created automatically for each Auth user using signup metadata for display names. Metadata is not used for authorization. `posts` contains both lost and found posts. Only verified CVSU users can read posts, profiles and images; phone and Messenger details are restricted to the post owner after the private-messages migration. Each user can modify only their own profile and posts. Column grants prevent changing ownership and timestamps.
 
 The `avatars` and `post-images` buckets are private. Upload paths must start with the authenticated user's UUID followed by a slash and an unpredictable file name. Store the object path, not a public URL, in `avatar_path` or `image_path`; use authenticated downloads or short-lived signed URLs. The buckets accept JPEG, PNG and WebP up to 5 MiB for avatars and 10 MiB for post images. An image path's prefix must match its row owner; it does not guarantee that the referenced object exists.
 
@@ -42,7 +42,7 @@ The post-features migration adds active/returned status, optional coordinates, a
 
 ## Requests and handovers
 
-Verified users can submit a private request for someone else's active post. The poster can accept or decline it. Either participant can cancel an open request; both must confirm a handover before the post becomes returned. Only one request can be accepted for a post at a time, and the poster can reopen a returned post. Claim details are visible only to the requester and poster. The app currently requires users to revisit Requests and handovers for updates; it does not send claim notifications. Existing post contact details remain visible to verified users.
+Verified users can submit a private request for someone else's active post. The poster can accept or decline it. Either participant can cancel an open request; both must confirm a handover before the post becomes returned. Only one request can be accepted for a post at a time, and the poster can reopen a returned post. Claim details are visible only to the requester and poster. The app currently requires users to revisit Requests and handovers for updates; it does not send claim notifications. After the private-messages migration, post contact details are restricted to their owner.
 
 State transitions are enforced by the database functions in the post-claims migration. Direct client updates to claim rows or post status are not granted. Apply the migration before deploying the client.
 
@@ -53,3 +53,8 @@ Optional pins must be inside the OpenStreetMap outline for CvSU Don Severino de 
 ## Multiple post photos
 
 Apply `migrations/20261203000000_post_images.sql` to an existing project before using the updated app. It preserves the existing `image_path` cover, backfills it into an ordered array, and permits up to five photos. New installs using `schema.sql` already include this change. Photos remain in the private `post-images` bucket. New uploads are resized to at most 1600 pixels on the longest side; JPEGs are compressed, while PNG output preserves transparency. Existing images are not recompressed. Existing users can still see the first image in older versions of the app. Failed or interrupted uploads can leave unreferenced objects that may require administrative cleanup.
+
+
+## Private request conversations
+
+For an existing project, apply `migrations/20261204000000_private_claim_messages.sql` after the post images migration and before using the updated client. It restricts direct reads of post contact columns and adds participant-only request messages. Older app versions that query every post column will need updating. The client does not provide automatic message notifications; participants can refresh the conversation. Test with two verified accounts and a third unrelated account before release.

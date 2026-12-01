@@ -75,7 +75,7 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
           <View style={[styles.hero, { height: heroHeight, paddingTop: insets.top + 4 }]}>
             <Image source={scenes[scene] || scenes.login} resizeMode="cover" accessible={false} style={{ position: 'absolute', top: -Math.round(fullHeight.current * 0.08), width: Math.min(width, 600), height: fullHeight.current }} />
             <TouchableOpacity style={[styles.back, { top: insets.top + 8 }]} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
-              <Ionicons name="arrow-back" size={24} color="#fff8ec" />
+              <Ionicons name="chevron-back" size={24} color="#fff8ec" />
             </TouchableOpacity>
             <Wordmark size={38} />
           </View>
