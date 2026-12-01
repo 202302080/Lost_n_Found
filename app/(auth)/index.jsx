@@ -1,38 +1,51 @@
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { Redirect, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUser } from '../../hooks/useUser'
 import AccountLoadError from '../../components/AccountLoadError'
 import Wordmark from '../../components/Wordmark'
-import AuthStatusBar from '../../components/AuthStatusBar'
+import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AUTH_WORDMARK_SIZE, AuthHero, authHeroLayout, isAuthSplit } from '../../components/AuthHero'
 import { StartupLoading } from '../../components/MotionUI'
 
-import WelcomeHero from '../../assets/img/auth-welcome.png'
+const PANEL_OVERLAP = 48
 
 export default function Welcome() {
   const router = useRouter()
   const { user, loading, sessionError, retrySession } = useUser()
   const { height, width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const heroTop = 4
+  const [panelHeight, setPanelHeight] = useState(0)
+  const [layoutHeight, setLayoutHeight] = useState(0)
+  function onScreenLayout(event) {
+    // Use the latest measurement: rotation can briefly report the old height.
+    const next = Math.ceil(event.nativeEvent.layout.height)
+    setLayoutHeight(previous => previous === next ? previous : next)
+  }
+  const split = isAuthSplit(width, height)
+  const splitHeight = layoutHeight || height
+  const desiredHeroHeight = split
+    ? splitHeight // not panelHeight: the panel stretches to the art, so that would never shrink back
+    : panelHeight ? Math.max(288, Math.round(height - panelHeight + PANEL_OVERLAP)) : Math.max(288, Math.round(height - 307 - insets.bottom))
+  const hero = authHeroLayout({ art: AUTH_ART.welcome, desiredHeight: desiredHeroHeight, screenWidth: width, insetTop: insets.top, overlap: split ? 24 : PANEL_OVERLAP, fixedWidth: split ? width * AUTH_SPLIT_ART_SHARE : undefined })
+  const panelStyle = split
+    ? [styles.panel, styles.panelSplit, { minHeight: splitHeight, paddingTop: insets.top + 24, paddingBottom: Math.max(insets.bottom + 24, 28), paddingRight: insets.right + 32 }]
+    : [styles.panel, { paddingBottom: Math.max(insets.bottom + 16, 24) }]
 
   if (loading) return <StartupLoading />
   if (sessionError) return <AccountLoadError retry={retrySession} />
   if (user) return <Redirect href="/(dashboard)/feed" />
 
   return (
-    <View style={styles.screen}>
-      <StatusBar style="light" translucent backgroundColor="transparent" />
-      <AuthStatusBar source={WelcomeHero} inset={insets.top} width={width} imageHeight={height} />
+    <View style={styles.screen} onLayout={onScreenLayout}>
+      <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.scroll} bounces={false}>
-        <View style={[styles.page, { minHeight: Math.max(0, height - insets.top) }]}>
-          <View style={[styles.hero, { paddingTop: heroTop }]}>
-            <Image source={WelcomeHero} resizeMode="cover" accessible={false} style={{ position: 'absolute', top: -Math.round(height * 0.08), width: Math.min(width, 600), height }} />
-            <Wordmark size={38} />
-          </View>
+        <View style={[styles.page, split ? styles.pageSplit : null, { width: split ? width : hero.columnWidth, minHeight: split ? splitHeight : height }]}>
+          <AuthHero art={AUTH_ART.welcome} layout={hero} insetTop={insets.top} style={split ? { width: hero.columnWidth } : null}>
+            <Wordmark size={AUTH_WORDMARK_SIZE} />
+          </AuthHero>
 
-          <View style={[styles.panel, { paddingBottom: Math.max(insets.bottom + 16, 24) }]}>
+          <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}>
             <View style={styles.headlineRow}>
               <View style={styles.raysLeft} accessibilityElementsHidden importantForAccessibility="no"><View style={styles.rayOne} /><View style={styles.rayTwo} /><View style={styles.rayThree} /></View>
               <Text style={styles.title}>Lost something?</Text>
@@ -56,9 +69,10 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#fff9f1' },
   loading: { flex: 1, backgroundColor: '#285d2c', alignItems: 'center', justifyContent: 'center' },
   scroll: { flexGrow: 1, alignItems: 'center' },
-  page: { width: '100%', maxWidth: 600, backgroundColor: '#fff9f1' },
-  hero: { flexGrow: 1, flexShrink: 0, minHeight: 288, alignItems: 'center', justifyContent: 'flex-start', overflow: 'hidden', backgroundColor: '#205a23' },
-  panel: { marginTop: -48, backgroundColor: '#fff9f1', borderTopLeftRadius: 48, borderTopRightRadius: 48, paddingHorizontal: 24, paddingTop: 22, alignItems: 'center' },
+  page: { backgroundColor: '#fff9f1' },
+  pageSplit: { flexDirection: 'row', alignItems: 'stretch' },
+  panelSplit: { flex: 1, marginTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingHorizontal: 32, justifyContent: 'center' },
+  panel: { marginTop: -PANEL_OVERLAP, backgroundColor: '#fff9f1', borderTopLeftRadius: 48, borderTopRightRadius: 48, paddingHorizontal: 24, paddingTop: 22, alignItems: 'center' },
   headlineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   title: { color: '#14551e', fontFamily: 'Nunito_900Black', fontSize: 36, textAlign: 'center', letterSpacing: -0.5, flexShrink: 1 },
   raysLeft: { width: 28, height: 30, marginRight: 4 },

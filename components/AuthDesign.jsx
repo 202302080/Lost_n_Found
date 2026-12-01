@@ -1,21 +1,14 @@
-import { Dimensions, Image, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
 import Wordmark from './Wordmark'
-import AuthStatusBar from './AuthStatusBar'
+import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AUTH_WORDMARK_SIZE, AuthHero, authHeroLayout, isAuthSplit } from './AuthHero'
 
 const KeyboardContext = createContext(null)
-const scenes = {
-  login: require('../assets/img/auth-login.png'),
-  signup: require('../assets/img/auth-signup-v2.png'),
-  verify: require('../assets/img/auth-verify.png'),
-  recovery: require('../assets/img/auth-recovery.png'),
-  code: require('../assets/img/auth-code.png'),
-  password: require('../assets/img/auth-password.png'),
-}
+const PANEL_OVERLAP = 42
 
 export function AuthDesign({ title, scene = 'login', compact = false, onBack, children }) {
   const router = useRouter()
@@ -25,6 +18,9 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
   // at its original height and let the form scroll instead of squashing it.
   const deviceHeight = height
   const fullHeight = useRef(deviceHeight)
+  const lastWidth = useRef(width)
+  // A width change means rotation (the keyboard only changes height): start over.
+  if (width !== lastWidth.current) { lastWidth.current = width; fullHeight.current = deviceHeight }
   if (deviceHeight > fullHeight.current) fullHeight.current = deviceHeight
   const scrollRef = useRef(null)
   const scrollY = useRef(0)
@@ -32,6 +28,26 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
   const keyboardTop = useRef(null)
   const pendingScroll = useRef(null)
   const [keyboardOverlap, setKeyboardOverlap] = useState(0)
+  const [layoutHeight, setLayoutHeight] = useState(0)
+  function onScreenLayout(event) {
+    // Use the latest measurement (rotation can briefly report the old height),
+    // but ignore the shrink while the keyboard is open so the art doesn't jump.
+    if (keyboardTop.current != null) return
+    const next = Math.ceil(event.nativeEvent.layout.height)
+    setLayoutHeight(previous => previous === next ? previous : next)
+  }
+  const split = isAuthSplit(width, fullHeight.current)
+  const splitHeight = layoutHeight || fullHeight.current
+  const desiredHeroHeight = split
+    ? splitHeight // not panelHeight: the panel stretches to the art, so that would never shrink back
+    : panelHeight
+      ? Math.max(260, Math.round(fullHeight.current - panelHeight + PANEL_OVERLAP))
+      : Math.max(260, Math.round(fullHeight.current - (compact ? 440 : 285) - insets.bottom))
+  const art = AUTH_ART[scene] || AUTH_ART.login
+  const hero = authHeroLayout({ art, desiredHeight: desiredHeroHeight, screenWidth: width, insetTop: insets.top, overlap: split ? 24 : PANEL_OVERLAP, fixedWidth: split ? width * AUTH_SPLIT_ART_SHARE : undefined })
+  const panelStyle = split
+    ? [styles.panel, styles.panelSplit, { minHeight: splitHeight, paddingTop: insets.top + 24, paddingBottom: Math.max(insets.bottom + 24, 28), paddingRight: insets.right + 32 }]
+    : [styles.panel, { paddingBottom: Math.max(insets.bottom + 20, 28) }]
 
   function revealFocusedInput() {
     clearTimeout(pendingScroll.current)
@@ -60,20 +76,18 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
   }, [])
 
   const keyboardContext = { focus: input => { focusedInput.current = input; revealFocusedInput() } }
-  return <View style={styles.screen}>
-    <StatusBar style="light" translucent backgroundColor="transparent" />
-    <AuthStatusBar source={scenes[scene] || scenes.login} inset={insets.top} width={width} imageHeight={fullHeight.current} />
+  return <View style={styles.screen} onLayout={onScreenLayout}>
+    <StatusBar style="light" />
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView ref={scrollRef} contentContainerStyle={[styles.scroll, { paddingBottom: keyboardOverlap }]} keyboardShouldPersistTaps="handled" onScroll={event => { scrollY.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16}>
-        <View style={[styles.page, { minHeight: Math.max(0, fullHeight.current - insets.top) }]}>
-          <View style={[styles.hero, { minHeight: compact ? 150 : 210, paddingTop: 4 }]}>
-            <Image source={scenes[scene] || scenes.login} resizeMode="cover" accessible={false} style={{ position: 'absolute', top: -Math.round(fullHeight.current * 0.08), width: Math.min(width, 600), height: fullHeight.current }} />
-            <TouchableOpacity style={[styles.back, { top: 8 }]} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
+        <View style={[styles.page, split ? styles.pageSplit : null, { width: split ? width : hero.columnWidth, minHeight: split ? splitHeight : fullHeight.current }]}>
+          <AuthHero art={art} layout={hero} insetTop={insets.top} style={split ? { width: hero.columnWidth } : null}>
+            <TouchableOpacity style={[styles.back, { top: insets.top + 6 }]} hitSlop={6} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
               <Ionicons name="chevron-back" size={24} color="#fff8ec" />
             </TouchableOpacity>
-            <Wordmark size={38} />
-          </View>
-          <View style={[styles.panel, { paddingBottom: Math.max(insets.bottom + 20, 28) }]}><Text style={styles.panelTitle}>{title}</Text><KeyboardContext.Provider value={keyboardContext}>{children}</KeyboardContext.Provider></View>
+            <Wordmark size={AUTH_WORDMARK_SIZE} />
+          </AuthHero>
+          <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); measuredPanel.current = next; if (keyboardTop.current == null) setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}><View style={styles.panelContent}><Text style={styles.panelTitle}>{title}</Text><KeyboardContext.Provider value={keyboardContext}>{children}</KeyboardContext.Provider></View></View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -113,11 +127,13 @@ export const authStyles = StyleSheet.create({
   secondaryText: { color: '#625a52', fontFamily: 'Nunito_400Regular', fontSize: 15 },
 })
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff9f1' }, scroll: { flexGrow: 1, alignItems: 'center' }, page: { width: '100%', maxWidth: 600, backgroundColor: '#fff9f1' },
-  hero: { flexGrow: 1, flexShrink: 0, alignItems: 'center', justifyContent: 'flex-start', overflow: 'hidden', paddingBottom: 30, backgroundColor: '#205a23' },
-  back: { position: 'absolute', left: 18, zIndex: 1, padding: 8 },
+  screen: { flex: 1, backgroundColor: '#fff9f1' }, scroll: { flexGrow: 1, alignItems: 'center' }, page: { backgroundColor: '#fff9f1' },
+  back: { position: 'absolute', left: 14, zIndex: 1, padding: 10 },
   panelTitle: { color: '#14551e', fontFamily: 'Nunito_900Black', fontSize: 25, textAlign: 'center', marginBottom: 18 },
-  panel: { marginTop: -42, backgroundColor: '#fff9f1', borderTopLeftRadius: 42, borderTopRightRadius: 42, paddingHorizontal: 24, paddingTop: 28 },
+  panelContent: { width: '100%', maxWidth: 560, alignSelf: 'center' },
+  pageSplit: { flexDirection: 'row', alignItems: 'stretch' },
+  panelSplit: { flex: 1, marginTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingHorizontal: 32, justifyContent: 'center' },
+  panel: { marginTop: -PANEL_OVERLAP, backgroundColor: '#fff9f1', borderTopLeftRadius: 42, borderTopRightRadius: 42, paddingHorizontal: 24, paddingTop: 28 },
   field: { flexShrink: 0, marginBottom: 10, borderRadius: 25, backgroundColor: '#f3ede4', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
   input: { flex: 1, minWidth: 0, color: '#292622', fontFamily: Platform.OS === 'android' ? 'sans-serif' : 'Nunito_400Regular', fontSize: 15, paddingVertical: 0, paddingHorizontal: 12, textAlignVertical: 'center', includeFontPadding: false },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginTop: 2, marginBottom: 6 },
