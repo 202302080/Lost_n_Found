@@ -27,6 +27,8 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
   const focusedInput = useRef(null)
   const keyboardTop = useRef(null)
   const pendingScroll = useRef(null)
+  const measuredPanel = useRef(0)
+  const [panelHeight, setPanelHeight] = useState(0)
   const [keyboardOverlap, setKeyboardOverlap] = useState(0)
   const [layoutHeight, setLayoutHeight] = useState(0)
   function onScreenLayout(event) {
@@ -70,6 +72,7 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
     const hide = Keyboard.addListener('keyboardDidHide', () => {
       keyboardTop.current = null
       setKeyboardOverlap(0)
+      if (measuredPanel.current) setPanelHeight(measuredPanel.current)
       clearTimeout(pendingScroll.current)
     })
     return () => { show.remove(); hide.remove(); clearTimeout(pendingScroll.current) }

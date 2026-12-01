@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { Redirect, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
