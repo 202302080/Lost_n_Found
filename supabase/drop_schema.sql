@@ -17,8 +17,22 @@ drop policy if exists images_delete_own on storage.objects;
 
 -- The post table must be removed first because it references profiles.
 -- No CASCADE: unexpected dependencies cause the transaction to fail safely.
+drop trigger if exists notify_claim_activity on public.post_claims;
+drop trigger if exists notify_claim_message on public.claim_messages;
+drop function if exists private.notify_claim_activity();
+drop function if exists private.notify_claim_message();
+drop function if exists public.register_push_device(text);
+drop function if exists public.unregister_push_device(text);
+drop function if exists public.get_my_sessions();
+drop table if exists public.notifications;
+drop table if exists public.push_devices;
 drop function if exists public.create_post_claim(uuid,text);
 drop function if exists public.send_claim_message(uuid,text);
+drop function if exists public.report_claim_content(uuid,uuid,text);
+drop table if exists public.chat_reports;
+drop function if exists private.communication_blocked(uuid,uuid);
+drop function if exists private.mask_chat_profanity(text);
+drop table if exists public.user_blocks;
 drop function if exists public.get_own_post_contact(uuid);
 drop table if exists public.claim_messages;
 drop function if exists public.transition_post_claim(uuid,text);

@@ -41,6 +41,7 @@ export default function Verify() {
     <AuthField icon="mail-outline" placeholder="CVSU email" keyboardType="email-address" value={email} onChangeText={setEmail} />
     <AuthField icon="key-outline" placeholder="Verification code" keyboardType="number-pad" value={code} onChangeText={setCode} />
     {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}
+
     <MotionPressable style={authStyles.button} disabled={busy} onPress={verify} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Please wait…' : 'Verify email'}</Text></MotionPressable>
     <View style={authStyles.secondaryRow}><Text style={authStyles.secondaryText}>Didn't get a code? </Text><Text accessibilityRole="button" disabled={busy} onPress={resend} style={authStyles.link}>Resend code</Text></View>
     <Text style={authStyles.footer}>Already verified? <Text accessibilityRole="link" onPress={() => router.replace('/login')} style={authStyles.link}>Log in</Text></Text>

@@ -1,7 +1,8 @@
-﻿import { createContext, useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { imageUrl } from '../lib/data'
 import { normalizeCvsuEmail } from '../lib/signup-validation'
+import { unregisterPushDevice } from '../lib/pushNotifications'
 
 export const UserContext = createContext()
 export function UserProvider({ children }) {
@@ -36,7 +37,7 @@ export function UserProvider({ children }) {
   }, [loadUser, retrySession])
   async function login(email, password) { setLoading(true); try { const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password }); if (error) throw error } catch (error) { setLoading(false); throw error } }
   async function register(email, password, firstName, lastName) { const normalized = normalizeCvsuEmail(email); const { data, error } = await supabase.auth.signUp({ email: normalized, password, options: { data: { first_name: firstName.trim(), last_name: lastName.trim() } } }); if (error) throw error; if (data.session) { await supabase.auth.signOut(); throw new Error('Email confirmation is not enabled in Supabase. Contact the administrator.') } if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) { const existing = new Error('This email may already have an account. Please log in or reset your password.'); existing.code = 'account_may_exist'; throw existing } }
-  async function logout() { const { error } = await supabase.auth.signOut(); if (error) throw error }
+  async function logout() { await unregisterPushDevice(); const { error } = await supabase.auth.signOut(); if (error) throw error }
   function updateUser(changes) { setUser(prev => prev ? { ...prev, ...changes } : prev) }
   return <UserContext.Provider value={{ user, loading, sessionError, retrySession, login, register, logout, updateUser, postsVersion, notifyPostsChanged: () => setPostsVersion(v => v + 1) }}>{children}</UserContext.Provider>
 }

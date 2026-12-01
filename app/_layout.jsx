@@ -7,12 +7,16 @@ import { UserProvider } from '../contexts/UserContexts'
 import { StartupLoading } from '../components/MotionUI'
 import { ToastProvider } from '../components/Toast'
 import { useFonts, Nunito_400Regular, Nunito_700Bold, Nunito_900Black } from '@expo-google-fonts/nunito'
+import { Asset } from 'expo-asset'
+import { KeyboardProvider } from 'react-native-keyboard-controller'
 
 const Rootlayout = () => {
     const [fontsLoaded, fontError] = useFonts({ Nunito_400Regular, Nunito_700Bold, Nunito_900Black })
 
     const [fontWaitExpired, setFontWaitExpired] = useState(false)
     useEffect(() => {
+        // Warm the bundled header image before the profile page is opened.
+        Asset.fromModule(require('../assets/img/logo.png')).downloadAsync().catch(() => {})
         const timeout = setTimeout(() => setFontWaitExpired(true), 5000)
         return () => clearTimeout(timeout)
     }, [])
@@ -22,9 +26,9 @@ const Rootlayout = () => {
     }
 
     return (
-        <ToastProvider><UserProvider>
+        <KeyboardProvider><ToastProvider><UserProvider>
             <NavigationBar style="light" />
-            <StatusBar style="auto" /> 
+            <StatusBar style="auto" translucent backgroundColor="transparent" />
             <Stack screenOptions={{
                 headerShown: false
             }}>
@@ -32,7 +36,7 @@ const Rootlayout = () => {
                 <Stack.Screen name="(auth)" />
                 <Stack.Screen name="(dashboard)" />
             </Stack>
-        </UserProvider></ToastProvider>
+        </UserProvider></ToastProvider></KeyboardProvider>
     )
 }
 

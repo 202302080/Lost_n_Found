@@ -66,7 +66,8 @@ export default function ResetPassword() {
 
   function goBack() {
     if (step === 'code') { setStep('email'); setCode(''); setMessage(null); return }
-    router.replace('/login')
+    if (params.from === 'edit-profile') router.replace('/(dashboard)/edit-profile')
+    else router.replace('/login')
   }
 
   return <AuthDesign title={step === 'email' ? 'Forgot password?' : step === 'code' ? 'Verify your code' : 'Create a new password'} scene={step === 'email' ? 'recovery' : step} compact onBack={goBack}>
@@ -75,19 +76,22 @@ export default function ResetPassword() {
       <AuthField icon="mail-outline" placeholder="CVSU email" keyboardType="email-address" value={email} onChangeText={setEmail} />
       {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}
       <MotionPressable style={authStyles.button} disabled={busy} onPress={sendCode} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Sending...' : 'Send code'}</Text></MotionPressable>
+
     </> : step === 'code' ? <>
       <Text style={authStyles.instructions}>If an account exists for {email}, a recovery code has been sent. Enter it below.</Text>
       <AuthField icon="key-outline" placeholder="Recovery code" keyboardType="number-pad" value={code} onChangeText={setCode} />
       <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={sendCode} style={{ alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 8 }}><Text style={authStyles.link}>Resend code</Text></TouchableOpacity>
       {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}
       <MotionPressable style={authStyles.button} disabled={busy} onPress={verifyCode} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Verifying...' : 'Verify code'}</Text></MotionPressable>
+
     </> : <>
       <Text style={authStyles.instructions}>Choose a new password for your account.</Text>
       <AuthField icon="lock-closed-outline" placeholder="New password" password value={password} onChangeText={setPassword} />
       <AuthField icon="lock-closed-outline" placeholder="Confirm password" password value={confirmPassword} onChangeText={setConfirmPassword} />
       {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}
       <MotionPressable style={authStyles.button} disabled={busy} onPress={savePassword} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Please wait...' : 'Update password'}</Text></MotionPressable>
+
     </>}
-    <Text style={authStyles.footer}><Text accessibilityRole="link" onPress={() => router.replace('/login')} style={authStyles.link}>Back to log in</Text></Text>
+    <Text style={authStyles.footer}><Text accessibilityRole="link" onPress={() => params.from === 'edit-profile' ? router.replace('/(dashboard)/edit-profile') : router.replace('/login')} style={authStyles.link}>{params.from === 'edit-profile' ? 'Back to edit profile' : 'Back to log in'}</Text></Text>
   </AuthDesign>
 }
