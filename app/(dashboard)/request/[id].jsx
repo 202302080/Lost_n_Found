@@ -51,7 +51,7 @@ export default function RequestDetails() {
   const otherConfirmed = own ? claim?.requester_confirmed_at : claim?.poster_confirmed_at
   return <KeyboardAvoidingView style={ui.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingTop: 14, paddingBottom: Math.max(insets.bottom, 24) }]}>
     <View style={[ui.row, { gap: 14, marginBottom: 20 }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/claims')}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={ui.heading}>Request details</Text></View>
-    {loading && !claim ? <DetailSkeleton /> : <>
+    {loading && !claim ? <DetailSkeleton request /> : <>
       {!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>{!claim && <TouchableOpacity style={ui.outline} onPress={load}><Text>Try again</Text></TouchableOpacity>}</View>}
       {claim && <>
         <TouchableOpacity style={[ui.card, { padding: 16 }]} onPress={() => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: claim.post_id } })} accessibilityRole="button"><Text style={[ui.muted, { fontSize: 13 }]}>{claim.posts?.type === 'found' ? 'Found item' : 'Lost item'}</Text><Text style={[ui.heading, { marginTop: 4 }]}>{claim.posts?.item || 'Post'}</Text><Text style={{ color: C.green, fontWeight: '700', marginTop: 8, textTransform: 'capitalize' }}>{claim.status === 'completed' ? 'Returned' : claim.status}</Text></TouchableOpacity>

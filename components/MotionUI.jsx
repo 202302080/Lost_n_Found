@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Easing, Pressable, Text, View } from 'react-native'
+import { AccessibilityInfo, Animated, Easing, Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import { ui } from './AppUI'
 
 export function useReduceMotion() {
@@ -68,11 +68,21 @@ function Skeleton({ children }) {
 const block = { backgroundColor: '#e8e9e2', borderRadius: 8 }
 const line = (width, marginTop = 0) => <View style={[block, { width, height: 12, marginTop }]} />
 export function StartupLoading() {
-  return <View accessibilityRole="progressbar" accessibilityLabel="Loading app" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f9f6f1' }}><Text style={{ color: '#205733', fontSize: 26, fontWeight: '700' }}>Found IT!</Text><Text style={{ color: '#656963', marginTop: 8 }}>Loading...</Text></View>
+  const { width, height } = useWindowDimensions()
+  const mascotSize = Math.min(width * 0.66, height * 0.38, 280)
+  return <View accessibilityRole="progressbar" accessibilityLabel="Loading Found IT" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#185421', paddingHorizontal: 24 }}>
+    <Image source={require('../assets/img/foundit-wordmark.png')} accessible={false} resizeMode="contain" style={{ width: Math.min(width * 0.6, 230), height: 78, marginBottom: 12 }} />
+    <Image source={require('../assets/img/welcome-mascots.png')} accessible={false} resizeMode="contain" style={{ width: mascotSize, height: mascotSize }} />
+    <Text style={{ color: '#fff9f1', fontSize: 14, marginTop: 24 }}>Loading...</Text>
+  </View>
 }
-export function PostListSkeleton({ count = 3, claims = false }) {
-  return <Skeleton>{Array.from({ length: count }, (_, i) => <View key={i} style={[ui.card, { padding: 12, minHeight: claims ? 110 : 128, flexDirection: 'row', alignItems: 'center', gap: 14 }]}>{!claims && <View style={[block, { width: '36%', maxWidth: 125, aspectRatio: 1 }]} />}<View style={{ flex: 1 }}>{line('72%')}{line('48%', 12)}{line('84%', 12)}{line('62%', 12)}</View></View>)}</Skeleton>
+export function PostListSkeleton({ count = 3, claims = false, variant = 'post' }) {
+  const kind = claims ? 'request' : variant
+  return <Skeleton>{Array.from({ length: count }, (_, i) => <View key={i} style={[ui.card, { padding: kind === 'post' ? 10 : 14, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>{kind !== 'blocked' && <View style={[block, kind === 'post' ? { width: '38%', maxWidth: 138, aspectRatio: 1, borderRadius: 10 } : { width: 42, height: 42, borderRadius: kind === 'notification' ? 21 : 10 }]} />}<View style={{ flex: 1 }}>{line('65%')}{line('46%', 10)}{(kind === 'post' || kind === 'notification') && line('75%', 10)}{kind === 'post' && line('56%', 10)}</View>{kind === 'blocked' && <View style={[block, { width: 78, height: 42 }]} />}</View>)}</Skeleton>
 }
-export function DetailSkeleton({ form = false }) {
-  return <Skeleton><View style={{ paddingTop: 10 }}><View style={[block, { height: form ? 42 : 215, marginBottom: 18 }]} />{line('40%')}{line('70%', 16)}{line('94%', 16)}{line('82%', 10)}<View style={[block, { height: form ? 50 : 140, marginTop: 20 }]} /><View style={[block, { height: 48, marginTop: 18 }]} /></View></Skeleton>
+export function DetailSkeleton({ form = false, request = false }) {
+  return <Skeleton>{form ? <View><View style={{ flexDirection: 'row', gap: 10, marginBottom: 18 }}><View style={[block, { flex: 1, height: 92 }]} /><View style={[block, { flex: 1, height: 92 }]} /></View>{line('30%')}<View style={[block, { height: 105, marginTop: 10, marginBottom: 18 }]} />{[1, 2, 3].map(i => <View key={i} style={{ marginBottom: 14 }}>{line('28%')}<View style={[block, { height: 44, marginTop: 8 }]} /></View>)}</View> : request ? <View><View style={[block, { height: 102, marginBottom: 12 }]} /><View style={[block, { height: 76, marginBottom: 22 }]} />{line('45%')}<View style={[block, { height: 104, marginTop: 10, marginBottom: 22 }]} />{line('55%')}{line('90%', 12)}<View style={[block, { width: '70%', height: 75, marginTop: 16, alignSelf: 'flex-end' }]} /></View> : <View><View style={[block, { height: 220, marginBottom: 12, borderRadius: 14 }]} />{line('35%')}{line('60%', 12)}<View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 18 }}><View style={[block, { width: 42, height: 42, borderRadius: 21 }]} /><View style={{ flex: 1 }}>{line('25%')}{line('50%', 8)}</View></View>{line('94%', 18)}{line('78%', 10)}{line('65%', 18)}{line('55%', 12)}</View>}</Skeleton>
+}
+export function ProfileSkeleton() {
+  return <Skeleton><View style={{ alignItems: 'center', marginBottom: 26 }}><View style={[block, { width: 96, height: 96, borderRadius: 48 }]} /><View style={[block, { width: 145, height: 16, marginTop: 12 }]} /><View style={[block, { width: 100, height: 12, marginTop: 8 }]} /></View>{line('40%')}<View style={{ height: 14 }} /><PostListSkeleton count={2} /></Skeleton>
 }

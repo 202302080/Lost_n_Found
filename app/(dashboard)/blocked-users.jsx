@@ -3,6 +3,7 @@ import { FlatList, Modal, Text, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { C, ui } from '../../components/AppUI'
+import { PostListSkeleton } from '../../components/MotionUI'
 import { useToast } from '../../components/Toast'
 import { errorMessage } from '../../lib/errors'
 import { supabase } from '../../lib/supabase'
@@ -29,7 +30,7 @@ export default function BlockedUsers() {
   return <View style={ui.page}><FlatList data={blocks} keyExtractor={item => item.blocked_id} refreshing={loading && page === 0} onRefresh={() => load()} contentContainerStyle={[ui.content, { paddingTop: 14, flexGrow: 1 }]}
     ListHeaderComponent={<><View style={[ui.row, { gap: 14, marginBottom: 18 }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/settings')}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={ui.heading}>Blocked users</Text></View><Text style={[ui.muted, { lineHeight: 20, marginBottom: 16 }]}>Blocked users cannot exchange new messages or requests with you.</Text>{!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}</>}
     renderItem={({ item }) => <View style={[ui.card, ui.row, { padding: 14, gap: 12 }]}><View style={{ flex: 1 }}><Text style={[ui.heading, { fontSize: 16 }]}>{name(item)}</Text></View><TouchableOpacity style={[ui.outline, { minHeight: 42 }]} accessibilityRole="button" accessibilityLabel={`Unblock ${name(item)}`} onPress={() => setSelected(item)}><Text style={{ color: C.green, fontWeight: '700' }}>Unblock</Text></TouchableOpacity></View>}
-    ListEmptyComponent={!loading && !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 24 }]}>You haven’t blocked anyone.</Text> : null}
+    ListEmptyComponent={loading && !blocks.length ? <PostListSkeleton variant="blocked" /> : !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 24 }]}>You haven’t blocked anyone.</Text> : null}
     ListFooterComponent={more ? <TouchableOpacity style={ui.outline} disabled={loading} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : null} />
     <Modal transparent visible={!!selected} animationType="fade" onRequestClose={() => setSelected(null)}><View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><View style={[ui.card, { padding: 18 }]}><Text style={ui.heading}>Unblock {name(selected)}?</Text><Text style={[ui.muted, { marginVertical: 12, lineHeight: 20 }]}>Messaging and new requests can resume if they have not blocked you.</Text><TouchableOpacity style={ui.button} onPress={unblock} disabled={busy} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Please wait...' : 'Unblock'}</Text></TouchableOpacity><TouchableOpacity style={[ui.outline, { marginTop: 8 }]} onPress={() => setSelected(null)} disabled={busy} accessibilityRole="button"><Text>Cancel</Text></TouchableOpacity></View></View></Modal>
   </View>
