@@ -17,15 +17,16 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
   // Android can shrink the window when the keyboard opens; keep the artwork
   // at its original height and let the form scroll instead of squashing it.
   const deviceHeight = height
+  const keyboardTop = useRef(null)
   const fullHeight = useRef(deviceHeight)
   const lastWidth = useRef(width)
-  // A width change means rotation (the keyboard only changes height): start over.
-  if (width !== lastWidth.current) { lastWidth.current = width; fullHeight.current = deviceHeight }
-  if (deviceHeight > fullHeight.current) fullHeight.current = deviceHeight
+  // Follow the latest height, except while the keyboard is open (so the art
+  // doesn't shrink). Never keep the tallest value: mid-rotation Android briefly
+  // reports the old portrait height, which would stick and break landscape.
+  if (width !== lastWidth.current || keyboardTop.current == null) { lastWidth.current = width; fullHeight.current = deviceHeight }
   const scrollRef = useRef(null)
   const scrollY = useRef(0)
   const focusedInput = useRef(null)
-  const keyboardTop = useRef(null)
   const pendingScroll = useRef(null)
   const measuredPanel = useRef(0)
   const [panelHeight, setPanelHeight] = useState(0)
