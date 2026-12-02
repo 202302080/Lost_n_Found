@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
 import Wordmark from './Wordmark'
-import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AUTH_WORDMARK_SIZE, AuthHero, authHeroLayout, isAuthSplit } from './AuthHero'
+import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AuthHero, authHeroLayout, isAuthSplit } from './AuthHero'
 
 const KeyboardContext = createContext(null)
 const PANEL_OVERLAP = 42
@@ -86,10 +86,10 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
       <ScrollView ref={scrollRef} contentContainerStyle={[styles.scroll, { paddingBottom: keyboardOverlap }]} keyboardShouldPersistTaps="handled" onScroll={event => { scrollY.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16}>
         <View style={[styles.page, split ? styles.pageSplit : null, { width: split ? width : hero.columnWidth, minHeight: split ? splitHeight : fullHeight.current }]}>
           <AuthHero art={art} layout={hero} insetTop={insets.top} style={split ? { width: hero.columnWidth } : null}>
-            <TouchableOpacity style={[styles.back, { top: insets.top + 6 }]} hitSlop={6} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
+            <TouchableOpacity style={[styles.back, { top: insets.top + hero.logo.backTop }]} hitSlop={6} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
               <Ionicons name="chevron-back" size={24} color="#fff8ec" />
             </TouchableOpacity>
-            <Wordmark size={AUTH_WORDMARK_SIZE} />
+            <Wordmark size={hero.logo.size} />
           </AuthHero>
           <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); measuredPanel.current = next; if (keyboardTop.current == null) setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}><View style={styles.panelContent}><Text style={styles.panelTitle}>{title}</Text><KeyboardContext.Provider value={keyboardContext}>{children}</KeyboardContext.Provider></View></View>
         </View>

@@ -14,8 +14,15 @@ export const AUTH_ART = {
   password: { source: require('../assets/img/auth-password.png'), top: 0.205, bottom: 0.542 },
 }
 
-const WORDMARK_SIZE = 38
-const WORDMARK_HEIGHT = WORDMARK_SIZE * 1.75
+// "Found IT!" wordmark size and its gap below the top safe-area edge.
+// Same on phones and tablets. (Takes the screen width in case they ever differ again.)
+export function authLogo(_screenWidth) {
+  const size = 48
+  const top = 28
+  const height = size * 1.75
+  // backTop vertically centres the 44pt back button on the wordmark.
+  return { size, top, height, backTop: top + Math.round((height - 44) / 2) }
+}
 const MIN_COLUMN = 420
 const MIN_VISIBLE_ART = 0.75 // when zooming in, keep at least this much of the art's width
 
@@ -28,7 +35,8 @@ export const AUTH_SPLIT_ART_SHARE = 0.5
 // instead of stretching the art to the window height (which left a band of
 // plain green on tablets and pushed the scene under the logo in landscape).
 export function authHeroLayout({ art, desiredHeight, screenWidth, insetTop, overlap, fixedWidth }) {
-  const headerBottom = insetTop + 4 + WORDMARK_HEIGHT + 8
+  const logo = authLogo(screenWidth)
+  const headerBottom = insetTop + logo.top + logo.height + 8
   const span = art.bottom - art.top
   const sceneBottomFor = height => height - overlap - 6
   const fitWidthFor = height => Math.max(0, sceneBottomFor(height) - headerBottom) / span * ASPECT
@@ -52,7 +60,7 @@ export function authHeroLayout({ art, desiredHeight, screenWidth, insetTop, over
     const sceneHeight = span * imageHeight
     const target = headerBottom + (sceneBottom - headerBottom - sceneHeight) / 2 - art.top * imageHeight
     const top = Math.min(0, Math.max(height - imageHeight, target))
-    return { columnWidth, height, image: { width: Math.round(imageHeight * ASPECT), height: Math.round(imageHeight), top: Math.round(top), left: Math.round((columnWidth - imageHeight * ASPECT) / 2) } }
+    return { columnWidth, height, logo, image: { width: Math.round(imageHeight * ASPECT), height: Math.round(imageHeight), top: Math.round(top), left: Math.round((columnWidth - imageHeight * ASPECT) / 2) } }
   }
 
   // Zoom in to use spare height, without cropping too much of the sides.
@@ -67,6 +75,7 @@ export function authHeroLayout({ art, desiredHeight, screenWidth, insetTop, over
   return {
     columnWidth,
     height,
+    logo,
     image: {
       width: Math.round(imageWidth),
       height: Math.round(imageHeight),
@@ -77,13 +86,11 @@ export function authHeroLayout({ art, desiredHeight, screenWidth, insetTop, over
 }
 
 export function AuthHero({ art, layout, insetTop, style, children }) {
-  return <View style={[styles.hero, { height: layout.height, paddingTop: insetTop + 4 }, style]}>
+  return <View style={[styles.hero, { height: layout.height, paddingTop: insetTop + layout.logo.top }, style]}>
     <Image source={art.source} resizeMode="cover" accessible={false} style={[styles.image, layout.image]} />
     {children}
   </View>
 }
-
-export const AUTH_WORDMARK_SIZE = WORDMARK_SIZE
 
 const styles = StyleSheet.create({
   hero: { width: '100%', flexShrink: 0, alignItems: 'center', justifyContent: 'flex-start', overflow: 'hidden', backgroundColor: '#205a23' },

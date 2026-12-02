@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUser } from '../../hooks/useUser'
 import AccountLoadError from '../../components/AccountLoadError'
 import Wordmark from '../../components/Wordmark'
-import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AUTH_WORDMARK_SIZE, AuthHero, authHeroLayout, isAuthSplit } from '../../components/AuthHero'
+import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AuthHero, authHeroLayout, isAuthSplit } from '../../components/AuthHero'
 import { StartupLoading } from '../../components/MotionUI'
 
 const PANEL_OVERLAP = 48
@@ -43,7 +43,7 @@ export default function Welcome() {
       <ScrollView contentContainerStyle={styles.scroll} bounces={false}>
         <View style={[styles.page, split ? styles.pageSplit : null, { width: split ? width : hero.columnWidth, minHeight: split ? splitHeight : height }]}>
           <AuthHero art={AUTH_ART.welcome} layout={hero} insetTop={insets.top} style={split ? { width: hero.columnWidth } : null}>
-            <Wordmark size={AUTH_WORDMARK_SIZE} />
+            <Wordmark size={hero.logo.size} />
           </AuthHero>
 
           <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}>
