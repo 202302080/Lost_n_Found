@@ -11,7 +11,7 @@ import { useUser } from '../../../hooks/useUser'
 import { errorMessage } from '../../../lib/errors'
 
 function Section({ title, children }) {
-  return <View style={{ marginTop: 22 }}><Text accessibilityRole="header" style={{ color: C.text, fontSize: 17, fontWeight: '700', marginBottom: 10 }}>{title}</Text><View style={{ backgroundColor: '#f0f0eb', borderRadius: 16, overflow: 'hidden' }}>{children}</View></View>
+  return <View style={{ marginTop: 22 }}><Text accessibilityRole="header" style={{ color: C.text, fontSize: 17, fontWeight: '700', marginBottom: 10 }}>{title}</Text><View style={{ backgroundColor: C.group, borderRadius: 16, overflow: 'hidden' }}>{children}</View></View>
 }
 
 function AccountRow({ icon, title, subtitle, onPress, last = false }) {
@@ -47,7 +47,7 @@ export default function Profile() {
       </View>
       <Section title="Your activity"><AccountRow icon="file-document-multiple-outline" title="My posts" subtitle="View your posts and archive" onPress={() => router.push('/(dashboard)/my-posts')} last /></Section>
       <Section title="Account & security">
-        <AccountRow icon="lock-outline" title="Change password" onPress={() => router.push({ pathname: '/reset-password', params: { email: user?.email || '', from: 'profile' } })} />
+        <AccountRow icon="lock-outline" title="Change password" onPress={() => router.push('/(dashboard)/change-password')} />
         <AccountRow icon="devices" title="Active sessions" subtitle="Manage signed-in devices" onPress={() => router.push('/(dashboard)/sessions')} />
         <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} last />
       </Section>

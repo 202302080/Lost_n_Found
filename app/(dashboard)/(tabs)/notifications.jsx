@@ -1,5 +1,5 @@
-﻿import { useCallback, useRef, useState } from 'react'
-import { FlatList, Text, TouchableOpacity, View } from 'react-native'
+﻿import { useCallback, useEffect, useRef, useState } from 'react'
+import { SectionList, Text, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { C, ui } from '../../../components/AppUI'
@@ -13,10 +13,26 @@ import { useUser } from '../../../hooks/useUser'
 import { useTabletLayout } from '../../../lib/tabletLayout'
 
 const PAGE_SIZE = 30
+const DAY = 24 * 60 * 60 * 1000
+
+function relativeTime(date, now) {
+  const timestamp = new Date(date).getTime()
+  if (!Number.isFinite(timestamp)) return ''
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
+  if (seconds < 60) return 'Now'
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`
+  if (seconds < 604800) return `${Math.floor(seconds / 86400)}d`
+  if (seconds < 2592000) return `${Math.floor(seconds / 604800)}w`
+  if (seconds < 31536000) return `${Math.floor(seconds / 2592000)}mo`
+  return `${Math.floor(seconds / 31536000)}y`
+}
 export default function Notifications() {
   const { contentStyle: tabletContent } = useTabletLayout({ maxWidth: 868 })
   const router = useRouter(); const { user } = useUser(); const { refresh } = useNotifications(); const toast = useToast()
   const [items, setItems] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(false); const [busy, setBusy] = useState(false); const requestId = useRef(0)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer) }, [])
   const load = useCallback(async (next = 0) => {
     if (!user?.id) return
     const request = ++requestId.current; setLoading(true); setError('')
@@ -44,10 +60,14 @@ export default function Notifications() {
     try { const readAt = new Date().toISOString(); const { error: err } = await supabase.from('notifications').update({ read_at: readAt }).eq('recipient_id', user.id).is('read_at', null); if (err) throw err; setItems(previous => previous.map(item => item.read_at ? item : { ...item, read_at: readAt })); refresh() }
     catch (e) { toast(errorMessage(e, 'Could not mark notifications as read.'), 'error') } finally { setBusy(false) }
   }
-  return <View style={ui.page}><FlatList data={items} keyExtractor={item => item.id} contentContainerStyle={[ui.content, { paddingTop: 14, flexGrow: 1 }, tabletContent]} refreshing={loading && page === 0} onRefresh={() => load()}
-    ListHeaderComponent={<><View style={[ui.row, { gap: 12, marginBottom: 20 }]}><Text style={[ui.heading, { flex: 1 }]}>Notifications</Text>{items.some(item => !item.read_at) && <TouchableOpacity disabled={busy} onPress={markAllRead} accessibilityRole="button" hitSlop={8}><Text style={{ color: C.green, fontWeight: '700' }}>Mark all read</Text></TouchableOpacity>}</View>{!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity style={ui.outline} onPress={() => load()}><Text>Try again</Text></TouchableOpacity></View>}</>}
-    renderItem={({ item }) => { const [title, description] = notificationContent(item, user.id); return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${title}${item.read_at ? '' : ', unread'}. ${description}. ${new Date(item.created_at).toLocaleString()}`} onPress={() => open(item)} style={[ui.card, ui.row, { padding: 14, gap: 12, backgroundColor: item.read_at ? C.card : C.sage }]}><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={item.kind === 'message_received' ? 'chatbubble-outline' : 'notifications-outline'} size={20} color={C.green} /></View><View style={{ flex: 1 }}><Text style={{ color: C.text, fontWeight: '700', fontSize: 15 }}>{title}</Text><Text style={[ui.muted, { marginTop: 4, lineHeight: 19 }]}>{description}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>{new Date(item.created_at).toLocaleString()}</Text></View>{!item.read_at && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.green }} />}</TouchableOpacity> }}
+  const recent = []; const earlier = []
+  items.forEach(item => { const date = new Date(item.created_at).getTime(); (Number.isFinite(date) && now - date < 7 * DAY ? recent : earlier).push(item) })
+  const sections = [{ title: 'Recent', data: recent }, { title: 'Earlier', data: earlier }].filter(section => section.data.length)
+  return <View style={ui.page}><SectionList sections={sections} stickySectionHeadersEnabled={false} keyExtractor={item => item.id} contentContainerStyle={[ui.content, { paddingTop: 18, flexGrow: 1 }, tabletContent]} refreshing={loading && page === 0} onRefresh={() => load()}
+    ListHeaderComponent={<><View style={[ui.row, { gap: 12, marginBottom: 20 }]}><Text accessibilityRole="header" style={[ui.title, { flex: 1, fontSize: 24 }]}>Notifications</Text>{items.some(item => !item.read_at) && <TouchableOpacity disabled={busy} onPress={markAllRead} accessibilityRole="button" hitSlop={8}><Text style={{ color: C.green, fontWeight: '700' }}>Mark all read</Text></TouchableOpacity>}</View>{!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity style={ui.outline} onPress={() => load()}><Text>Try again</Text></TouchableOpacity></View>}</>}
+    renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={[ui.heading, { fontSize: 17, marginTop: 2, marginBottom: 12 }]}>{section.title}</Text>}
+    renderItem={({ item }) => { const [title, description] = notificationContent(item, user.id); return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${title}${item.read_at ? '' : ', unread'}. ${description}. ${new Date(item.created_at).toLocaleString()}`} onPress={() => open(item)} style={[ui.card, ui.row, { padding: 15, gap: 12, borderRadius: 16, borderColor: item.read_at ? C.group : C.sage, backgroundColor: item.read_at ? C.group : C.sage }]}><View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={item.kind === 'message_received' ? 'chatbubble-outline' : 'notifications-outline'} size={20} color={C.green} /></View><View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: C.text, fontWeight: '700', fontSize: 15 }}>{title}</Text><Text style={[ui.muted, { marginTop: 4, lineHeight: 19 }]}>{description}</Text><Text style={{ color: item.read_at ? C.muted : C.green, fontSize: 12, fontWeight: item.read_at ? '400' : '700', marginTop: 6 }}>{relativeTime(item.created_at, now)}</Text></View>{!item.read_at && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.green }} />}</TouchableOpacity> }}
     ListEmptyComponent={!loading && !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 32 }]}>No notifications yet.</Text> : null}
-    ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !items.length ? <PostListSkeleton variant="notification" /> : null} />
+    ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !items.length ? <PostListSkeleton variant="notification" grouped /> : null} />
   </View>
 }

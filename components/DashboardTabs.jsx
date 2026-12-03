@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router'
-import { Feather, Ionicons } from '@expo/vector-icons'
+import { Feather } from '@expo/vector-icons'
+import Svg, { Circle, Path } from 'react-native-svg'
 import { Platform, Pressable, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { C } from './AppUI'
@@ -8,11 +9,23 @@ import { usePostActions } from '../contexts/PostActionsContext'
 import { useKeyboardOcclusion } from '../hooks/useKeyboardOcclusion'
 
 const ITEMS = {
-  feed: { label: 'Home', icon: 'home-outline', selectedIcon: 'home' },
-  claims: { label: 'Requests', icon: 'file-tray-full-outline', selectedIcon: 'file-tray-full' },
+  feed: { label: 'Home' },
+  claims: { label: 'Requests' },
   create: { label: 'Create', icon: 'plus' },
-  notifications: { label: 'Notifications', icon: 'notifications-outline', selectedIcon: 'notifications' },
-  profile: { label: 'Profile', icon: 'person-outline', selectedIcon: 'person' },
+  notifications: { label: 'Notifications' },
+  profile: { label: 'Profile' },
+}
+
+// Rounded outline icons use the same silhouette for the selected filled state.
+function TabIcon({ name, color, filled }) {
+  const interior = filled ? C.card : color
+  const shape = { stroke: color, strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', fill: filled ? color : 'none' }
+  return <Svg width={25} height={25} viewBox="0 0 24 24" accessible={false}>
+    {name === 'feed' && <><Path {...shape} d="M3.5 10.3 10.6 4a2.1 2.1 0 0 1 2.8 0l7.1 6.3v8.2a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5z" /><Path d="M10 21v-5.5a2 2 0 0 1 4 0V21" fill="none" stroke={interior} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></>}
+    {name === 'claims' && <><Path {...shape} d="M4.6 6.7A2.8 2.8 0 0 1 7.3 4h9.4a2.8 2.8 0 0 1 2.7 2.7l1.6 9.8a3 3 0 0 1-3 3.5H6a3 3 0 0 1-3-3.5z" /><Path d="M4 13h4.5l1.2 2h4.6l1.2-2H20M8 8h8" fill="none" stroke={interior} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></>}
+    {name === 'notifications' && <><Path {...shape} d="M5.5 10a6.5 6.5 0 0 1 13 0v4.1l1.5 2.6a1 1 0 0 1-.9 1.5H4.9a1 1 0 0 1-.9-1.5l1.5-2.6z" /><Path d="M9.5 20a2.8 2.8 0 0 0 5 0" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" /></>}
+    {name === 'profile' && <><Circle {...shape} cx={12} cy={7.5} r={4} /><Path {...shape} d="M4.5 20a7.5 7.5 0 0 1 15 0c0 .6-.4 1-1 1h-13c-.6 0-1-.4-1-1z" /></>}
+  </Svg>
 }
 
 function MainTabBar({ state, emitter, navigateToTab, unread, hidden }) {
@@ -32,7 +45,7 @@ function MainTabBar({ state, emitter, navigateToTab, unread, hidden }) {
           const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
           if (!focused && !event.defaultPrevented) navigateToTab(route.key)
         }} onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })} style={{ flex: 1, minWidth: 0, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-          {create ? <View style={{ width: 50, height: 50, borderRadius: 25, borderWidth: focused ? 3 : 0, borderColor: C.sage, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' }}><Feather name="plus" size={27} color="white" /></View> : <><View style={{ width: 34, height: 28, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={focused ? item.selectedIcon : item.icon} size={23} color={color} />{badge && <View style={{ position: 'absolute', top: -7, right: -9, minWidth: 17, height: 17, paddingHorizontal: 3, borderRadius: 9, backgroundColor: '#b84230', justifyContent: 'center', alignItems: 'center' }}><Text allowFontScaling={false} style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{badge}</Text></View>}</View><Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: focused ? '700' : '500', textAlign: 'center' }}>{item.label}</Text></>}
+          {create ? <View style={{ width: 50, height: 50, borderRadius: 25, borderWidth: focused ? 3 : 0, borderColor: C.sage, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' }}><Feather name="plus" size={27} color="white" /></View> : <><View style={{ width: 34, height: 28, alignItems: 'center', justifyContent: 'center' }}><TabIcon name={route.name} filled={focused} color={color} />{badge && <View style={{ position: 'absolute', top: -7, right: -9, minWidth: 17, height: 17, paddingHorizontal: 3, borderRadius: 9, backgroundColor: '#b84230', justifyContent: 'center', alignItems: 'center' }}><Text allowFontScaling={false} style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{badge}</Text></View>}</View><Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: focused ? '700' : '500', textAlign: 'center' }}>{item.label}</Text></>}
         </Pressable>
       })}
     </View>
