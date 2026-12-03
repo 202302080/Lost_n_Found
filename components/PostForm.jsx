@@ -14,10 +14,15 @@ import { supabase } from '../lib/supabase'
 import { useUser } from '../hooks/useUser'
 import { errorMessage } from '../lib/errors'
 import { useToast } from './Toast'
+import { useTabletLayout } from '../lib/tabletLayout'
 
 const MAX_PHOTOS = 5
 export default function PostForm({ initial = null }) {
-  const { width, fontScale } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
+  // Tablets: header and footer line up with a wider form; landscape splits it
+  // into two columns. Phones keep the original layout.
+  const L = useTabletLayout({ maxWidth: width >= 1000 && width > height ? 1180 : 868 })
+  const column = L.wide ? { flex: 1, minWidth: 0 } : null
   const router = useRouter(); const insets = useSafeAreaInsets(); const { user, notifyPostsChanged } = useUser(); const toast = useToast()
   const [type, setType] = useState(initial?.type || 'lost'); const [item, setItem] = useState(initial?.item || ''); const [location, setLocation] = useState(initial?.location || ''); const [description, setDescription] = useState(initial?.description || ''); const [contact, setContact] = useState(initial?.contact || ''); const [messenger, setMessenger] = useState(initial?.messenger || '')
   const [point, setPoint] = useState(initial?.latitude != null ? { latitude: initial.latitude, longitude: initial.longitude } : null)
@@ -69,8 +74,9 @@ export default function PostForm({ initial = null }) {
   }
   const stackChoices = width < 320 || fontScale > 1.45
   return <KeyboardAvoidingView style={ui.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <View style={[ui.row, { paddingTop: 10, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }]}><TouchableOpacity onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={[ui.heading, { fontSize: 19 }]}>{initial ? 'Edit post' : 'Create post'}</Text></View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingBottom: 20 }]}>
+    <View style={[ui.row, { paddingTop: 10, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }, L.tablet && { width: '100%', maxWidth: L.contentWidth + L.sidePadding * 2, alignSelf: 'center', paddingHorizontal: L.sidePadding }]}><TouchableOpacity onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={[ui.heading, { fontSize: 19 }]}>{initial ? 'Edit post' : 'Create post'}</Text></View>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingBottom: 20 }, L.contentStyle]}>
+      <View style={L.wide ? { flexDirection: 'row', gap: 28, alignItems: 'flex-start' } : null}><View style={column}>
       <Text style={[ui.heading, { fontSize: 17, marginBottom: 10 }]}>What are you reporting?</Text>
       <View style={{ flexDirection: stackChoices ? 'column' : 'row', gap: 10 }}>{['lost', 'found'].map(value => <MotionChoice key={value} selected={type === value} activeColor={C.sage} inactiveColor={C.card} accessibilityRole="radio" accessibilityState={{ checked: type === value }} onPress={() => setType(value)} style={{ minHeight: 92, borderWidth: 1, borderColor: type === value ? C.green : C.line, borderRadius: 12, padding: 12, justifyContent: 'center' }}><View style={[ui.row, { gap: 8 }]}><Ionicons name={value === 'lost' ? 'search-outline' : 'cube-outline'} size={22} color={C.green} /><Text style={{ fontSize: 16, fontWeight: '700', color: C.text, flex: 1 }}>{value === 'lost' ? 'Lost' : 'Found'}</Text><Ionicons name={type === value ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={type === value ? C.green : C.muted} /></View><Text style={[ui.muted, { marginTop: 6, lineHeight: 18 }]}>{value === 'lost' ? 'I lost an item' : 'I found an item'}</Text></MotionChoice>)}</View>
       <Text style={[ui.heading, { fontSize: 17, marginTop: 20, marginBottom: 10 }]}>Photos ({photos.length} of {MAX_PHOTOS})</Text>
@@ -82,14 +88,16 @@ export default function PostForm({ initial = null }) {
         </ScrollView>}
       </View>
       <Text style={[ui.muted, { fontSize: 12, lineHeight: 18 }]}>JPEG, PNG or WebP, up to 10 MB each. Tap to preview.{photos.length >= 3 ? ' Swipe to see more.' : ''}</Text>
+      </View><View style={column}>
       <Text style={ui.label}>Item <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={item} onChangeText={setItem} maxLength={160} placeholder="e.g., Wallet, ID, umbrella" />
       <Text style={ui.label}>Description <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={[ui.input, { minHeight: 80, textAlignVertical: 'top' }]} multiline value={description} onChangeText={setDescription} maxLength={4000} placeholder="Brief details" />
       <Text style={ui.label}>Location <Text style={{ color: '#b42318' }}>*</Text></Text><View style={[ui.row, { gap: 8 }]}><TextInput style={[ui.input, { flex: 1, minWidth: 0 }]} value={location} onChangeText={setLocation} maxLength={200} placeholder="e.g., Main Building" /><TouchableOpacity onPress={() => setMapOpen(true)} accessibilityRole="button" accessibilityLabel={point ? 'Change map pin' : 'Choose location on map'} style={[ui.outline, { width: 48, minHeight: 48, paddingHorizontal: 0, backgroundColor: C.sage, borderColor: C.sage }]}><Ionicons name="map-outline" size={22} color={C.green} /></TouchableOpacity></View>
       {point ? <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', marginTop: 8, backgroundColor: C.sage, borderRadius: 10, paddingLeft: 10 }}><Ionicons name="location" size={16} color={C.green} /><Text style={{ color: C.green, fontWeight: '600', marginLeft: 6 }}>Map pin added</Text><TouchableOpacity onPress={() => setPoint(null)} accessibilityRole="button" accessibilityLabel="Remove map pin" hitSlop={6} style={{ padding: 10 }}><Ionicons name="close" size={18} color={C.green} /></TouchableOpacity></View> : <Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>Map pin is optional.</Text>}
       <Text style={ui.label}>Contact number <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={contact} onChangeText={setContact} maxLength={120} keyboardType="phone-pad" placeholder="Contact number" />
       <Text style={ui.label}>Messenger <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={messenger} onChangeText={setMessenger} maxLength={200} placeholder="Messenger name" />
+      </View></View>
     </ScrollView>
-    <View style={{ borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: footerBottomPadding(insets.bottom) }}><View style={{ width: '100%', maxWidth: 620, alignSelf: 'center', gap: 8 }}>{!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}<MotionPressable disabled={busy} onPress={save} style={ui.button} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Saving...' : initial ? 'Save changes' : 'Post item'}</Text></MotionPressable><TouchableOpacity disabled={busy} onPress={goBack} accessibilityRole="button" style={ui.outline}><Text style={{ color: C.green, fontWeight: '700' }}>Back</Text></TouchableOpacity></View></View>
+    <View style={{ borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: footerBottomPadding(insets.bottom) }}><View style={{ width: '100%', maxWidth: L.tablet ? L.contentWidth : 620, alignSelf: 'center', gap: 8 }}>{!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}<View style={[{ gap: 8 }, L.wide && { flexDirection: 'row-reverse' }]}><MotionPressable disabled={busy} onPress={save} style={[ui.button, L.wide && { flex: 2 }]} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Saving...' : initial ? 'Save changes' : 'Post item'}</Text></MotionPressable><TouchableOpacity disabled={busy} onPress={goBack} accessibilityRole="button" style={[ui.outline, L.wide && { flex: 1 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Back</Text></TouchableOpacity></View></View></View>
     <MapPicker key={`${point?.latitude ?? 'new'}-${point?.longitude ?? 'new'}-${mapOpen}`} visible={mapOpen} value={point} onClose={() => setMapOpen(false)} onSelect={setPoint} />
     <PhotoPreview photos={photos.map(photo => photo.uri)} index={previewIndex} onClose={() => setPreviewIndex(null)} />
   </KeyboardAvoidingView>

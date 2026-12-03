@@ -9,6 +9,7 @@ import { ToastProvider } from '../components/Toast'
 import { useFonts, Nunito_400Regular, Nunito_700Bold, Nunito_900Black } from '@expo-google-fonts/nunito'
 import { Asset } from 'expo-asset'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
 
 const Rootlayout = () => {
     const [fontsLoaded, fontError] = useFonts({ Nunito_400Regular, Nunito_700Bold, Nunito_900Black })
@@ -25,8 +26,11 @@ const Rootlayout = () => {
         return <StartupLoading />
     }
 
+    // KeyboardProvider already lays the app out below the status bar and above
+    // the navigation bar. The inner SafeAreaProvider measures insets from that
+    // area, so screens don't add the status-bar/nav-bar padding a second time.
     return (
-        <KeyboardProvider><ToastProvider><UserProvider>
+        <KeyboardProvider><SafeAreaProvider><ToastProvider><UserProvider>
             <NavigationBar style="light" />
             <StatusBar style="auto" translucent backgroundColor="transparent" />
             <Stack screenOptions={{
@@ -36,7 +40,7 @@ const Rootlayout = () => {
                 <Stack.Screen name="(auth)" />
                 <Stack.Screen name="(dashboard)" />
             </Stack>
-        </UserProvider></ToastProvider></KeyboardProvider>
+        </UserProvider></ToastProvider></SafeAreaProvider></KeyboardProvider>
     )
 }
 

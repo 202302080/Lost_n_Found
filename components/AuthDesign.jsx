@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
 import Wordmark from './Wordmark'
-import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AUTH_WORDMARK_SIZE, AuthHero, authHeroLayout, isAuthSplit } from './AuthHero'
+import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AuthHero, authHeroLayout, isAuthSplit } from './AuthHero'
 
 const KeyboardContext = createContext(null)
 const PANEL_OVERLAP = 42
@@ -17,15 +17,16 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
   // Android can shrink the window when the keyboard opens; keep the artwork
   // at its original height and let the form scroll instead of squashing it.
   const deviceHeight = height
+  const keyboardTop = useRef(null)
   const fullHeight = useRef(deviceHeight)
   const lastWidth = useRef(width)
-  // A width change means rotation (the keyboard only changes height): start over.
-  if (width !== lastWidth.current) { lastWidth.current = width; fullHeight.current = deviceHeight }
-  if (deviceHeight > fullHeight.current) fullHeight.current = deviceHeight
+  // Follow the latest height, except while the keyboard is open (so the art
+  // doesn't shrink). Never keep the tallest value: mid-rotation Android briefly
+  // reports the old portrait height, which would stick and break landscape.
+  if (width !== lastWidth.current || keyboardTop.current == null) { lastWidth.current = width; fullHeight.current = deviceHeight }
   const scrollRef = useRef(null)
   const scrollY = useRef(0)
   const focusedInput = useRef(null)
-  const keyboardTop = useRef(null)
   const pendingScroll = useRef(null)
   const measuredPanel = useRef(0)
   const [panelHeight, setPanelHeight] = useState(0)
@@ -85,10 +86,10 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
       <ScrollView ref={scrollRef} contentContainerStyle={[styles.scroll, { paddingBottom: keyboardOverlap }]} keyboardShouldPersistTaps="handled" onScroll={event => { scrollY.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16}>
         <View style={[styles.page, split ? styles.pageSplit : null, { width: split ? width : hero.columnWidth, minHeight: split ? splitHeight : fullHeight.current }]}>
           <AuthHero art={art} layout={hero} insetTop={insets.top} style={split ? { width: hero.columnWidth } : null}>
-            <TouchableOpacity style={[styles.back, { top: insets.top + 6 }]} hitSlop={6} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
+            <TouchableOpacity style={[styles.back, { top: insets.top + hero.logo.backTop }]} hitSlop={6} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
               <Ionicons name="chevron-back" size={24} color="#fff8ec" />
             </TouchableOpacity>
-            <Wordmark size={AUTH_WORDMARK_SIZE} />
+            <Wordmark size={hero.logo.size} />
           </AuthHero>
           <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); measuredPanel.current = next; if (keyboardTop.current == null) setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}><View style={styles.panelContent}><Text style={styles.panelTitle}>{title}</Text><KeyboardContext.Provider value={keyboardContext}>{children}</KeyboardContext.Provider></View></View>
         </View>
