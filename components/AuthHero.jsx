@@ -15,13 +15,13 @@ export const AUTH_ART = {
 }
 
 // "Found IT!" wordmark size and its gap below the top safe-area edge.
-// Same on phones and tablets. (Takes the screen width in case they ever differ again.)
-export function authLogo(_screenWidth) {
-  const size = 48
-  const top = 28
+export function authLogo(screenWidth) {
+  const tablet = screenWidth >= 600
+  const size = tablet ? 48 : 38
+  const top = tablet ? 28 : 4
   const height = size * 1.75
   // backTop vertically centres the 44pt back button on the wordmark.
-  return { size, top, height, backTop: top + Math.round((height - 44) / 2) }
+  return { size, top, height, backTop: tablet ? top + Math.round((height - 44) / 2) : 6 }
 }
 const MIN_COLUMN = 420
 const MIN_VISIBLE_ART = 0.75 // when zooming in, keep at least this much of the art's width

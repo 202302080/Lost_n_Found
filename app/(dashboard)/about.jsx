@@ -16,7 +16,7 @@ export default function About() {
   return <View style={ui.page}>
     <ScrollView contentContainerStyle={[ui.content, { paddingTop: 16 }]}>
       <View style={[ui.row, { gap: 12, marginBottom: 26 }]}>
-        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/settings')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} style={{ minWidth: 32, minHeight: 44, justifyContent: 'center' }}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>
+        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/profile')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} style={{ minWidth: 32, minHeight: 44, justifyContent: 'center' }}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>
         <Text style={[ui.title, { fontSize: 24 }]}>About</Text>
       </View>
       <View style={{ alignItems: 'center', marginBottom: 28 }}>

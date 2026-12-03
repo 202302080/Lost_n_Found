@@ -1,0 +1,72 @@
+import { useState } from 'react'
+import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native'
+import { useRouter } from 'expo-router'
+import { MaterialCommunityIcons } from '@expo/vector-icons'
+import Constants from 'expo-constants'
+import { Avatar } from '../../../components/AccountUI'
+import { C, ui } from '../../../components/AppUI'
+import TermsModal from '../../../components/TermsModal'
+import { useNotifications } from '../../../contexts/NotificationsContext'
+import { useUser } from '../../../hooks/useUser'
+import { errorMessage } from '../../../lib/errors'
+
+function Section({ title, children }) {
+  return <View style={{ marginTop: 22 }}><Text accessibilityRole="header" style={{ color: C.text, fontSize: 17, fontWeight: '700', marginBottom: 10 }}>{title}</Text><View style={{ backgroundColor: '#f0f0eb', borderRadius: 16, overflow: 'hidden' }}>{children}</View></View>
+}
+
+function AccountRow({ icon, title, subtitle, onPress, last = false }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} android_ripple={{ color: '#20573320' }} style={({ pressed }) => ({ minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 15, paddingVertical: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: '#dfdfd9', backgroundColor: pressed ? '#e6e9df' : 'transparent' })}>
+    <View style={{ width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card }}><MaterialCommunityIcons name={icon} size={21} color={C.green} /></View>
+    <View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: C.text, fontSize: 15, fontWeight: '700' }}>{title}</Text>{!!subtitle && <Text style={{ color: C.muted, fontSize: 13, lineHeight: 18, marginTop: 2 }}>{subtitle}</Text>}</View>
+    <MaterialCommunityIcons name="chevron-right" size={22} color={C.muted} />
+  </Pressable>
+}
+
+export default function Profile() {
+  const router = useRouter()
+  const { user, logout } = useUser()
+  const { pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications } = useNotifications()
+  const [dialog, setDialog] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [showTerms, setShowTerms] = useState(false)
+  const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'CVSU user'
+  const pushLabel = pushState === 'enabled' ? 'On' : pushState === 'checking' ? 'Checking...' : pushState === 'development-build-required' ? 'Requires a development build' : pushState === 'unsupported' ? 'Available in the mobile app' : 'Off'
+  const openDialog = value => { setError(''); setDialog(value) }
+  async function signOut() { setBusy(true); setError(''); try { await logout(); setDialog('') } catch (e) { setError(errorMessage(e, 'Could not log out. Check your connection and try again.')) } finally { setBusy(false) } }
+  async function togglePhone() {
+    setError('')
+    try { if (pushState === 'enabled') await disablePhoneNotifications(); else await enablePhoneNotifications(); setDialog('') }
+    catch (e) { const message = String(e?.message || ''); setError(/development build|project ID|Notifications are off|mobile app/.test(message) ? message : errorMessage(e, 'Could not update phone notifications. Please try again.')) }
+  }
+  return <View style={ui.page}>
+    <ScrollView contentContainerStyle={[ui.content, { paddingTop: 18, paddingBottom: 30 }]}>
+      <Text accessibilityRole="header" style={[ui.title, { fontSize: 24 }]}>Profile</Text>
+      <View style={{ alignItems: 'center', paddingTop: 24, paddingBottom: 8 }}>
+        <View><Avatar uri={user?.profilePic} size={96} /><TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit profile" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ position: 'absolute', right: -5, bottom: -2, width: 40, height: 40, borderRadius: 20, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }} hitSlop={4}><MaterialCommunityIcons name="pencil-outline" size={20} color={C.green} /></TouchableOpacity></View>
+        <Text style={[ui.heading, { marginTop: 16, textAlign: 'center' }]}>{name}</Text>
+        {!!user?.email && <Text style={[ui.muted, { marginTop: 4, textAlign: 'center' }]}>{user.email}</Text>}
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: 3 }}><Text style={{ color: C.green, fontWeight: '700' }}>Edit profile</Text></TouchableOpacity>
+      </View>
+      <Section title="Your activity"><AccountRow icon="file-document-multiple-outline" title="My posts" subtitle="View your posts and archive" onPress={() => router.push('/(dashboard)/my-posts')} last /></Section>
+      <Section title="Account & security">
+        <AccountRow icon="lock-outline" title="Change password" onPress={() => router.push({ pathname: '/reset-password', params: { email: user?.email || '', from: 'profile' } })} />
+        <AccountRow icon="devices" title="Active sessions" subtitle="Manage signed-in devices" onPress={() => router.push('/(dashboard)/sessions')} />
+        <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} last />
+      </Section>
+      <Section title="Preferences"><AccountRow icon="bell-outline" title="Phone notifications" subtitle={pushLabel} onPress={() => openDialog('notifications')} last /></Section>
+      <Section title="Help & information">
+        <AccountRow icon="book-open-page-variant-outline" title="Claiming guidance" onPress={() => openDialog('guidance')} />
+        <AccountRow icon="file-document-outline" title="Terms and Conditions" onPress={() => setShowTerms(true)} />
+        <AccountRow icon="information-outline" title="About" subtitle={`Version ${Constants.expoConfig?.version || 'Unavailable'}`} onPress={() => router.push('/(dashboard)/about')} last />
+      </Section>
+      <TouchableOpacity accessibilityRole="button" onPress={() => openDialog('logout')} style={{ minHeight: 52, marginTop: 24, borderWidth: 1, borderColor: '#e7c4bf', borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}><MaterialCommunityIcons name="logout" size={20} color="#a63429" /><Text style={{ color: '#a63429', fontWeight: '700' }}>Log out</Text></TouchableOpacity>
+    </ScrollView>
+    <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
+    <Modal transparent visible={!!dialog} animationType="fade" onRequestClose={() => !busy && !pushBusy && setDialog('')}><View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><View style={[ui.card, { padding: 20 }]}>
+      <Text style={ui.heading}>{dialog === 'logout' ? 'Log out?' : dialog === 'notifications' ? 'Phone notifications' : 'Claiming guidance'}</Text>
+      <Text style={[ui.muted, { marginVertical: 14, lineHeight: 21 }]}>{dialog === 'logout' ? 'You will need to log in again to access your account.' : dialog === 'notifications' ? (pushState === 'enabled' ? 'Turn off phone alerts on this device? Your in-app notification inbox will still work.' : pushState === 'development-build-required' ? 'Phone alerts require a development build. In-app notifications remain available.' : pushState === 'unsupported' ? 'Phone alerts are available in the mobile app. In-app notifications remain available.' : 'Receive phone alerts for requests, handovers and messages. The alert will not include message contents.') : 'For a found item, ask the claimant to describe a detail not shown in the post. Arrange a safe handover, then both participants confirm it in Requests.'}</Text>
+      {!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}
+      {dialog === 'logout' && <TouchableOpacity style={ui.button} disabled={busy} onPress={signOut} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Logging out...' : 'Log out'}</Text></TouchableOpacity>}
+      {dialog === 'notifications' && pushState !== 'development-build-required' && pushState !== 'unsupported' && <TouchableOpacity style={ui.button} disabled={pushBusy || pushState === 'checking'} onPress={togglePhone} accessibilityRole="button"><Text style={ui.buttonText}>{pushBusy ? 'Please wait...' : pushState === 'enabled' ? 'Turn off' : 'Enable notifications'}</Text></TouchableOpacity>}
+      <TouchableOpacity style={[ui.outline, { marginTop: 10 }]} onPress={() => setDialog('')} disabled={busy || pushBusy} accessibilityRole="button"><Text>{dialog === 'guidance' || (dialog === 'notifications' && (pushState === 'development-build-required' || pushState === 'unsupported')) ? 'Close' : 'Cancel'}</Text></TouchableOpacity>
+    </View></View></Modal>
+  </View>
+}

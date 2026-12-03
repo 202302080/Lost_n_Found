@@ -1,5 +1,6 @@
 import { Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
+import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { C, ui } from './AppUI'
 
@@ -15,13 +16,14 @@ const sections = [
 
 export default function TermsModal({ visible, onClose }) {
   const insets = useSafeAreaInsets()
-  return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+  return <Modal visible={visible} statusBarTranslucent animationType="slide" onRequestClose={onClose}>
+    {visible && <StatusBar style="dark" translucent backgroundColor="transparent" />}
     <View style={[ui.page, { paddingTop: insets.top }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.line }}>
-        <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} style={{ padding: 4, marginRight: 12 }}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>
-        <Text style={[ui.heading, { flex: 1 }]}>Terms and Conditions</Text>
-      </View>
-      <ScrollView contentContainerStyle={[ui.content, { paddingTop: 22, paddingBottom: Math.max(insets.bottom + 24, 32) }]}>
+      <View style={{ borderBottomWidth: 1, borderBottomColor: '#e9e5df' }}><View style={{ width: '100%', maxWidth: 620, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 12, gap: 8 }}>
+        <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Back" style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>
+        <Text accessibilityRole="header" style={[ui.heading, { flex: 1 }]}>Terms and Conditions</Text>
+      </View></View>
+      <ScrollView contentContainerStyle={[ui.content, { paddingTop: 18, paddingBottom: Math.max(insets.bottom + 24, 32) }]}>
         <Text style={[ui.muted, { lineHeight: 21, marginBottom: 6 }]}>Please read these terms before using Found IT!.</Text>
         {sections.map(([title, body]) => <View key={title} style={{ marginTop: 20 }}><Text style={[ui.heading, { fontSize: 17, marginBottom: 6 }]}>{title}</Text><Text style={{ color: C.text, fontSize: 15, lineHeight: 23 }}>{body}</Text></View>)}
       </ScrollView>

@@ -1,13 +1,14 @@
-import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { Keyboard, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
 import Wordmark from './Wordmark'
+import AuthStatusBar from './AuthStatusBar'
 import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AuthHero, authHeroLayout, isAuthSplit } from './AuthHero'
 
-const KeyboardContext = createContext(null)
 const PANEL_OVERLAP = 42
 
 export function AuthDesign({ title, scene = 'login', compact = false, onBack, children }) {
@@ -24,13 +25,8 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
   // doesn't shrink). Never keep the tallest value: mid-rotation Android briefly
   // reports the old portrait height, which would stick and break landscape.
   if (width !== lastWidth.current || keyboardTop.current == null) { lastWidth.current = width; fullHeight.current = deviceHeight }
-  const scrollRef = useRef(null)
-  const scrollY = useRef(0)
-  const focusedInput = useRef(null)
-  const pendingScroll = useRef(null)
   const measuredPanel = useRef(0)
   const [panelHeight, setPanelHeight] = useState(0)
-  const [keyboardOverlap, setKeyboardOverlap] = useState(0)
   const [layoutHeight, setLayoutHeight] = useState(0)
   function onScreenLayout(event) {
     // Use the latest measurement (rotation can briefly report the old height),
@@ -52,38 +48,18 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
     ? [styles.panel, styles.panelSplit, { minHeight: splitHeight, paddingTop: insets.top + 24, paddingBottom: Math.max(insets.bottom + 24, 28), paddingRight: insets.right + 32 }]
     : [styles.panel, { paddingBottom: Math.max(insets.bottom + 20, 28) }]
 
-  function revealFocusedInput() {
-    clearTimeout(pendingScroll.current)
-    pendingScroll.current = setTimeout(() => {
-      if (keyboardTop.current == null) return
-      focusedInput.current?.measureInWindow((_x, y, _width, inputHeight) => {
-        const overlap = y + inputHeight + 20 - keyboardTop.current
-        if (overlap > 0) scrollRef.current?.scrollTo({ y: scrollY.current + overlap, animated: true })
-      })
-    }, 120)
-  }
-
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', event => {
-      keyboardTop.current = event.endCoordinates.screenY
-      // Some Android devices overlay the keyboard instead of resizing the window.
-      setKeyboardOverlap(Platform.OS === 'android' ? Math.max(0, Dimensions.get('window').height - event.endCoordinates.screenY) : 0)
-      revealFocusedInput()
-    })
+    const show = Keyboard.addListener('keyboardDidShow', event => { keyboardTop.current = event.endCoordinates.screenY })
     const hide = Keyboard.addListener('keyboardDidHide', () => {
       keyboardTop.current = null
-      setKeyboardOverlap(0)
       if (measuredPanel.current) setPanelHeight(measuredPanel.current)
-      clearTimeout(pendingScroll.current)
     })
-    return () => { show.remove(); hide.remove(); clearTimeout(pendingScroll.current) }
+    return () => { show.remove(); hide.remove() }
   }, [])
 
-  const keyboardContext = { focus: input => { focusedInput.current = input; revealFocusedInput() } }
   return <View style={styles.screen} onLayout={onScreenLayout}>
     <StatusBar style="light" />
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView ref={scrollRef} contentContainerStyle={[styles.scroll, { paddingBottom: keyboardOverlap }]} keyboardShouldPersistTaps="handled" onScroll={event => { scrollY.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16}>
+    <KeyboardAwareScrollView style={{ flex: 1 }} bottomOffset={20} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
         <View style={[styles.page, split ? styles.pageSplit : null, { width: split ? width : hero.columnWidth, minHeight: split ? splitHeight : fullHeight.current }]}>
           <AuthHero art={art} layout={hero} insetTop={insets.top} style={split ? { width: hero.columnWidth } : null}>
             <TouchableOpacity style={[styles.back, { top: insets.top + hero.logo.backTop }]} hitSlop={6} onPress={onBack || (() => router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Go back">
@@ -91,23 +67,21 @@ export function AuthDesign({ title, scene = 'login', compact = false, onBack, ch
             </TouchableOpacity>
             <Wordmark size={hero.logo.size} />
           </AuthHero>
-          <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); measuredPanel.current = next; if (keyboardTop.current == null) setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}><View style={styles.panelContent}><Text style={styles.panelTitle}>{title}</Text><KeyboardContext.Provider value={keyboardContext}>{children}</KeyboardContext.Provider></View></View>
+          <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); measuredPanel.current = next; if (keyboardTop.current == null) setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}><View style={styles.panelContent}><Text accessibilityRole="header" style={styles.panelTitle}>{title}</Text>{children}</View></View>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardAwareScrollView>
+    <AuthStatusBar art={art} layout={hero} inset={insets.top} split={split} />
   </View>
 }
 
 export function AuthField({ icon, password, ...props }) {
   const [visible, setVisible] = useState(false)
-  const inputRef = useRef(null)
-  const keyboard = useContext(KeyboardContext)
   const { fontScale } = useWindowDimensions()
   const fieldHeight = Math.max(54, Math.ceil(24 * fontScale) + 24)
   return <View style={[styles.field, { height: fieldHeight }]}>
     <Ionicons name={icon} size={21} color="#70685f" />
-    <TextInput ref={inputRef} autoCapitalize="none" autoCorrect={false} {...props} onFocus={event => { keyboard?.focus(inputRef.current); props.onFocus?.(event) }} style={[styles.input, { height: fieldHeight }]} placeholderTextColor="#746e68" secureTextEntry={password && !visible} />
-    {password && <TouchableOpacity onPress={() => setVisible(!visible)} accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'} hitSlop={10}><Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={22} color="#70685f" /></TouchableOpacity>}
+    <TextInput autoCapitalize="none" autoCorrect={false} accessibilityLabel={props.accessibilityLabel || props.placeholder} {...props} style={[styles.input, { height: fieldHeight }]} placeholderTextColor="#746e68" secureTextEntry={password && !visible} />
+    {password && <TouchableOpacity onPress={() => setVisible(!visible)} accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -12 }}><Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={22} color="#70685f" /></TouchableOpacity>}
   </View>
 }
 

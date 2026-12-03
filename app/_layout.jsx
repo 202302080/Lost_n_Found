@@ -26,11 +26,8 @@ const Rootlayout = () => {
         return <StartupLoading />
     }
 
-    // KeyboardProvider already lays the app out below the status bar and above
-    // the navigation bar. The inner SafeAreaProvider measures insets from that
-    // area, so screens don't add the status-bar/nav-bar padding a second time.
     return (
-        <KeyboardProvider><SafeAreaProvider><ToastProvider><UserProvider>
+        <KeyboardProvider statusBarTranslucent><SafeAreaProvider><ToastProvider><UserProvider>
             <NavigationBar style="light" />
             <StatusBar style="auto" translucent backgroundColor="transparent" />
             <Stack screenOptions={{

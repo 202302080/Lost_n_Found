@@ -1,24 +1,27 @@
-import { footerBottomPadding } from '../../lib/safeArea'
-import { errorMessage } from '../../lib/errors'
+import { footerBottomPadding } from '../../../lib/safeArea'
+import { errorMessage } from '../../../lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Animated, FlatList, Image, Keyboard, Modal, PanResponder, Pressable, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { Animated, FlatList, Keyboard, Modal, PanResponder, Pressable, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Ionicons } from '@expo/vector-icons'
-import { C, PostRow, ui } from '../../components/AppUI'
-import { FadeIn, MotionChoice, PostListSkeleton } from '../../components/MotionUI'
-import { listPosts } from '../../lib/data'
-import { postDateBound } from '../../lib/postDateFilter'
-import FilterDateField from '../../components/FilterDateField'
-import { useUser } from '../../hooks/useUser'
-import { useNotifications } from '../../contexts/NotificationsContext'
-import { useTabletLayout } from '../../lib/tabletLayout'
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
+import { C, PostRow, ui } from '../../../components/AppUI'
+import { FadeIn, PostListSkeleton } from '../../../components/MotionUI'
+import { listPosts } from '../../../lib/data'
+import { postDateBound } from '../../../lib/postDateFilter'
+import PostTypeFilter from '../../../components/PostTypeFilter'
+import FilterDateField from '../../../components/FilterDateField'
+import { useUser } from '../../../hooks/useUser'
+import { useNotifications } from '../../../contexts/NotificationsContext'
+import { useTabletLayout } from '../../../lib/tabletLayout'
 
 const PAGE_SIZE = 20
 export function FeedScreen({ allPosts = false }) {
   const router = useRouter(); const params = useLocalSearchParams(); const insets = useSafeAreaInsets(); const { user, postsVersion } = useUser()
-  const { unread, refresh: refreshNotifications } = useNotifications()
+  const { refresh: refreshNotifications } = useNotifications()
   const [posts, setPosts] = useState([]); const [type, setType] = useState(allPosts && ['all', 'lost', 'found'].includes(params.type) ? params.type : 'all'); const [status, setStatus] = useState(allPosts && ['active', 'returned', 'all'].includes(params.status) ? params.status : 'active')
+  const [recentLimit, setRecentLimit] = useState(0)
   const [statusOpen, setStatusOpen] = useState(false)
   const sheetProgress = useRef(new Animated.Value(0)).current
   const sheetDrag = useRef(new Animated.Value(0)).current
@@ -59,9 +62,7 @@ export function FeedScreen({ allPosts = false }) {
     setDateError('')
     setStatusOpen(true)
   }
-  const [avatarFailed, setAvatarFailed] = useState(false)
   const displayName = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'CVSU user'
-  useEffect(() => { setAvatarFailed(false) }, [user?.profilePic])
   const [search, setSearch] = useState(allPosts && typeof params.search === 'string' ? params.search : ''); const [query, setQuery] = useState(allPosts && typeof params.search === 'string' ? params.search : ''); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(true)
   useEffect(() => {
     if (!allPosts) return
@@ -80,7 +81,7 @@ export function FeedScreen({ allPosts = false }) {
   const hasFilters = Boolean(search.trim()) || type !== 'all' || status !== 'active' || Boolean(dateRange.from || dateRange.before)
   const showingAll = allPosts
   const searchPending = search !== query
-  const visiblePosts = searchPending ? [] : showingAll ? posts : posts.slice(0, tablet ? columns * 2 : 3)
+  const visiblePosts = searchPending ? [] : showingAll ? posts : posts.slice(0, recentLimit)
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning,' : hour < 18 ? 'Good afternoon,' : 'Good evening,'
   const requestId = useRef(0)
@@ -100,26 +101,31 @@ export function FeedScreen({ allPosts = false }) {
   }
   const load = useCallback(async (next = 0) => {
     const request = ++requestId.current; setLoading(true); setError('')
-    try { const rows = await listPosts({ type: type === 'all' ? undefined : type, status: status === 'all' ? undefined : status, search: query, from: dateRange.from, before: dateRange.before, page: next, pageSize: PAGE_SIZE }); if (request !== requestId.current) return; setPosts(prev => next ? [...prev, ...rows] : rows); setPage(next); setMore(rows.length === PAGE_SIZE) }
+    try {
+      const result = await listPosts({ type: type === 'all' ? undefined : type, status: status === 'all' ? undefined : status, search: query, from: dateRange.from, before: dateRange.before, page: next, pageSize: PAGE_SIZE, includeCount: !allPosts && next === 0 })
+      if (request !== requestId.current) return
+      const rows = Array.isArray(result) ? result : result.posts
+      if (!allPosts && next === 0) setRecentLimit(Math.ceil((result.count || 0) * 0.3))
+      setPosts(prev => next ? [...prev, ...rows] : rows); setPage(next); setMore(rows.length === PAGE_SIZE)
+    }
     catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load posts. Please try again.')) } finally { if (request === requestId.current) setLoading(false) }
-  }, [type, status, query, dateRange.from, dateRange.before])
+  }, [allPosts, type, status, query, dateRange.from, dateRange.before])
   useFocusEffect(useCallback(() => { load(0); refreshNotifications() }, [load, postsVersion, refreshNotifications]))
-  return <View style={ui.page}><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: tablet ? 20 : 14, flexGrow: 1 }, contentStyle]} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
+  return <View style={ui.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: tablet ? 20 : 14, flexGrow: 1 }, contentStyle]} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
     ListHeaderComponent={<>
       {allPosts ? <View style={[ui.row, { marginBottom: 22, gap: 14, minHeight: 56 }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')}><Ionicons name="chevron-back" size={26} color={C.text} /></TouchableOpacity><Text style={[ui.title, { fontSize: 24 }]}>All posts</Text></View> : <View style={[ui.row, { marginBottom: 22, gap: 14, minHeight: 56 }]}>
         <View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: C.muted, fontSize: 15 }}>{greeting}</Text><Text style={[ui.title, { fontSize: windowWidth < 350 ? 21 : 24, marginTop: 3 }]} numberOfLines={2}>{displayName}</Text></View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={unread ? `Notifications, ${unread} unread` : 'Notifications'} onPress={() => router.push('/(dashboard)/notifications')} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.line, borderRadius: 22, backgroundColor: C.card }}><Ionicons name="notifications-outline" size={23} color={C.text} />{!!unread && <View style={{ position: 'absolute', right: 3, top: 3, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: '#b84230' }}><Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{unread > 99 ? '99+' : unread}</Text></View>}</TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open profile" onPress={() => router.navigate('/(dashboard)/profile')} style={{ width: 54, height: 54, borderRadius: 27, overflow: 'hidden', backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center' }}>{user?.profilePic && !avatarFailed ? <Image source={{ uri: user.profilePic }} style={{ width: '100%', height: '100%' }} onError={() => setAvatarFailed(true)} /> : <Ionicons name="person" size={26} color={C.green} />}</TouchableOpacity>
+        <Pressable accessibilityRole="button" accessibilityLabel="Create a post" onPress={() => router.navigate('/(dashboard)/create')} android_ripple={{ color: '#20573324', borderless: false }} style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? '#20573314' : 'transparent' })}><MaterialCommunityIcons name="square-edit-outline" size={24} color={C.green} /></Pressable>
       </View>}
-      <View style={wide ? [ui.row, { gap: 14, marginBottom: 22 }] : null}><View style={[ui.row, { gap: 10, marginBottom: wide ? 0 : 14 }, wide && { flex: 1, minWidth: 0 }]}><View style={[ui.row, ui.input, { flex: 1, minWidth: 0 }]}><Ionicons name="search" size={20} color={C.muted} /><TextInput value={search} onChangeText={setSearch} placeholder="Search items" placeholderTextColor={C.muted} accessibilityLabel="Search lost and found items" style={{ flex: 1, minWidth: 0, marginLeft: 10, padding: 0, color: C.text, fontSize: 15 }} /></View><View><TouchableOpacity onPress={openStatus} style={[ui.input, { width: 46, height: 46, padding: 0, alignItems: 'center', justifyContent: 'center' }]} accessibilityRole="button" accessibilityLabel={`Open filters. Type: ${type}, status: ${status}`} accessibilityState={{ expanded: statusOpen }}><Ionicons name="options-outline" size={21} color={C.text} /></TouchableOpacity></View></View>
-      <View style={[ui.row, { borderWidth: 1, borderColor: C.line, borderRadius: 14, overflow: 'hidden', marginBottom: wide ? 0 : 22 }, wide && { width: 380 }]}>{['all', 'lost', 'found'].map(v => <MotionChoice key={v} selected={type === v} activeColor={C.green} inactiveColor={C.bg} onPress={() => setType(v)} accessibilityRole="tab" accessibilityState={{ selected: type === v }} style={{ minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, borderRadius: 12 }}><Text style={{ color: type === v ? 'white' : C.text, fontWeight: '700', fontSize: 15, textTransform: 'capitalize' }}>{v}</Text></MotionChoice>)}</View></View>
+      <View style={wide ? [ui.row, { gap: 14, marginBottom: 22 }] : null}><View style={[ui.row, { gap: 10, marginBottom: wide ? 0 : 14 }, wide && { flex: 1, minWidth: 0 }]}><View style={[ui.row, ui.input, { flex: 1, minWidth: 0 }]}><Ionicons name="search" size={20} color={C.muted} /><TextInput value={search} onChangeText={setSearch} placeholder="Search items" placeholderTextColor={C.muted} accessibilityLabel="Search lost and found items" style={{ flex: 1, minWidth: 0, marginLeft: 10, padding: 0, color: C.text, fontSize: 15 }} /></View><View><TouchableOpacity onPress={openStatus} style={[ui.input, { width: 48, height: 48, padding: 0, alignItems: 'center', justifyContent: 'center' }]} accessibilityRole="button" accessibilityLabel={`Open filters. Type: ${type}, status: ${status}`} accessibilityState={{ expanded: statusOpen }}><MaterialCommunityIcons name="tune-variant" size={21} color={C.text} /></TouchableOpacity></View></View>
+      <PostTypeFilter value={type} onChange={setType} style={[{ marginBottom: wide ? 0 : 22 }, wide && { width: 380 }]} /></View>
       <View style={[ui.row, { justifyContent: 'space-between', gap: 12, marginBottom: 14 }]}><Text style={[ui.heading, { color: C.green, fontSize: 20, flexShrink: 1 }]}>{allPosts ? 'Browse posts' : 'Recent posts'}</Text>{!showingAll && posts.length > 0 && <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(dashboard)/all-posts', params: { type, status, search, startDate: dateRange.startDate, startTime: dateRange.startTime, endDate: dateRange.endDate, endTime: dateRange.endTime, from: dateRange.from || '', before: dateRange.before || '' } })} hitSlop={8} style={{ paddingVertical: 6 }}><Text style={{ color: C.green, fontWeight: '700', fontSize: 14 }}>View all</Text></TouchableOpacity>}</View>
       {!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => load()} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Try again</Text></TouchableOpacity></View>}
     </>}
     renderItem={({ item }) => { const row = <FadeIn><PostRow post={item} onPress={() => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } })} /></FadeIn>; return columns > 1 ? <View style={{ width: cellWidth }}>{row}</View> : row }}
     ListEmptyComponent={searchPending || (loading && !posts.length) ? <PostListSkeleton count={allPosts ? 4 : 3} /> : !error ? <View style={{ flex: 1, minHeight: 260, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 30 }}><View style={{ width: 54, height: 54, borderRadius: 14, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}><Ionicons name={hasFilters ? 'search-outline' : 'file-tray-outline'} size={28} color={C.green} /></View><Text style={[ui.heading, { fontSize: 19, textAlign: 'center' }]}>{hasFilters ? 'No matching posts' : 'No active posts yet'}</Text><Text style={[ui.muted, { textAlign: 'center', lineHeight: 21, marginTop: 7 }]}>{hasFilters ? 'Try a different search or filter.' : 'Lost and found posts will appear here.'}</Text><TouchableOpacity accessibilityRole="button" onPress={() => { if (hasFilters) clearFilters(); else router.navigate('/(dashboard)/create') }} style={[ui.button, { minHeight: 44, marginTop: 20, paddingHorizontal: 26 }]}><Text style={ui.buttonText}>{hasFilters ? 'Clear filters' : 'Create a post'}</Text></TouchableOpacity></View> : null}
     ListEmptyComponentStyle={{ flexGrow: 1 }}
-    ListFooterComponent={!searchPending && showingAll && more && posts.length ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading…' : 'Load more'}</Text></TouchableOpacity> : null} />
+    ListFooterComponent={!searchPending && more && posts.length && (showingAll || posts.length < recentLimit) ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading…' : 'Load more'}</Text></TouchableOpacity> : null} /></KeyboardAvoidingView>
     <Modal transparent statusBarTranslucent visible={statusOpen} animationType="none" onRequestClose={closeFilters}>
       <View style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#16231b', opacity: sheetProgress.interpolate({ inputRange: [0, 1], outputRange: [0, 0.30] }) }} />

@@ -81,5 +81,14 @@ Apply `migrations/20261206000000_notifications.sql` after the request and messag
 Phone alerts intentionally contain no names, item details, or message contents; tapping an alert opens the protected in-app inbox. The function marks a webhook event as processing before sending to avoid duplicate sends. This initial version has no automatic retry for failed or interrupted delivery and does not process Expo push receipts; a failed push does not remove the in-app notification. Set up monitoring, a retry strategy, receipt processing, and a retention policy before relying on push delivery in production.
 # Account sessions
 
-Apply `migrations/20261207000000_account_sessions.sql` to enable the Edit Profile session list. It returns only the signed-in user's session metadata, without IP addresses or tokens. Device names depend on the user agent recorded by Supabase and may be generic. Signing out other sessions revokes their refresh tokens; already issued access tokens remain valid until they expire.
+Apply `migrations/20261207000000_account_sessions.sql` to enable the Active sessions screen. It returns only the signed-in user's session metadata, without IP addresses or tokens. Device names depend on the user agent recorded by Supabase and may be generic. Signing out other sessions revokes their refresh tokens; already issued access tokens remain valid until they expire.
 
+## Message limits and live updates
+
+Apply `migrations/20261208000000_message_rate_realtime.sql` after the earlier migrations. See [MESSAGE_RATE_LIMITS.md](../MESSAGE_RATE_LIMITS.md) for limits, Realtime setup, and verification.
+
+## Cancelled request reopening
+
+Apply `migrations/20261209000000_reopen_claims.sql` after the previous migrations before releasing the updated client. A verified participant can ask the other to reopen a cancelled request; the recipient can accept or decline. Acceptance restores the handover to accepted and clears both previous confirmations. The post must still be active, neither participant may have blocked the other, and there must be no other accepted handover or open request by that requester. A participant may request reopening from the same other participant once per rolling 24 hours. Declined and completed requests cannot be reopened. Reopening proposals and notifications are visible only to their participants. Post details exposes only the viewer's own open request ID and a boolean for whether any handover is in progress.
+
+Test with two participants and an unrelated account, including simultaneous acceptance of different requests, duplicate requests, cancelled or returned posts, blocks, declined proposals, cooldowns, reset confirmations, notifications, and retrying after stale screens.

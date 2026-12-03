@@ -25,6 +25,13 @@
       "expo-router",
       "expo-font",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow LostnFound to use your camera to take photos for posts.",
+          "photosPermission": "Allow LostnFound to choose photos for posts."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/img/welcome-mascots.png",

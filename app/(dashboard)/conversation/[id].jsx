@@ -1,9 +1,9 @@
-import { useCallback, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Modal, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, AppState, FlatList, Modal, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Ionicons } from '@expo/vector-icons'
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { C, ui } from '../../../components/AppUI'
 import MessageBubble from '../../../components/MessageBubble'
 import ReportContentModal from '../../../components/ReportContentModal'
@@ -17,6 +17,7 @@ import { supabase } from '../../../lib/supabase'
 import { useTabletLayout } from '../../../lib/tabletLayout'
 
 const PAGE_SIZE = 40
+const mergeMessages = (previous, incoming) => [...new Map([...previous, ...incoming].map(message => [message.id, message])).values()].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
 const nameOf = person => `${person?.first_name || ''} ${person?.last_name || ''}`.trim() || 'CVSU user'
 export default function Conversation() {
   const { id } = useLocalSearchParams(); const router = useRouter(); const insets = useSafeAreaInsets(); const { user } = useUser(); const toast = useToast()
@@ -26,6 +27,8 @@ export default function Conversation() {
   const [claim, setClaim] = useState(null); const [messages, setMessages] = useState([]); const [body, setBody] = useState(''); const [error, setError] = useState('')
   const [blocked, setBlocked] = useState(false); const [blockDialog, setBlockDialog] = useState(false); const [reportTarget, setReportTarget] = useState(null)
   const [loading, setLoading] = useState(true); const [sending, setSending] = useState(false); const [page, setPage] = useState(0); const [more, setMore] = useState(false)
+  const [retryAt, setRetryAt] = useState(0); const [now, setNow] = useState(Date.now())
+  const retrySeconds = Math.max(0, Math.ceil((retryAt - now) / 1000))
   const requestId = useRef(0)
   const load = useCallback(async (next = 0) => {
     if (typeof id !== 'string') { setError('This conversation is unavailable.'); setLoading(false); return }
@@ -43,19 +46,55 @@ export default function Conversation() {
       if (request !== requestId.current) return
       setBlocked(!!blockResult.data)
       setClaim(claimResult.data)
-      setMessages(previous => next ? [...new Map([...previous, ...messageResult.data].map(message => [message.id, message])).values()] : messageResult.data)
+      setMessages(previous => mergeMessages(previous, messageResult.data))
       setPage(next); setMore(messageResult.data.length === PAGE_SIZE)
     } catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load this conversation. Please try again.')) }
     finally { if (request === requestId.current) setLoading(false) }
   }, [id, user?.id])
-  useFocusEffect(useCallback(() => { if (user?.id) load(); return () => { requestId.current += 1 } }, [load, user?.id]))
+  const refreshLatest = useCallback(async () => {
+    if (!user?.id || typeof id !== 'string') return
+    const request = requestId.current
+    const { data, error: err } = await supabase.from('claim_messages').select('id,sender_id,body,created_at').eq('claim_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_SIZE)
+    if (request === requestId.current && !err && data) setMessages(previous => mergeMessages(previous, data))
+  }, [id, user?.id])
+  useFocusEffect(useCallback(() => {
+    if (!user?.id || typeof id !== 'string') return
+    let active = true
+    setMessages([]); setPage(0); setMore(false); load()
+    const channel = supabase.channel(`claim-messages:${id}:${user.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'claim_messages', filter: `claim_id=eq.${id}` }, payload => {
+        if (active) setMessages(previous => mergeMessages(previous, [payload.new]))
+      })
+      .subscribe(status => { if (active && status === 'SUBSCRIBED') refreshLatest() })
+    // Catch missed events after network interruptions, even if Realtime is unavailable.
+    const timer = setInterval(() => { if (active && AppState.currentState === 'active') refreshLatest() }, 15000)
+    const appState = AppState.addEventListener('change', state => { if (active && state === 'active') { setNow(Date.now()); refreshLatest(); load() } })
+    return () => { active = false; requestId.current += 1; clearInterval(timer); appState.remove(); supabase.removeChannel(channel) }
+  }, [id, load, refreshLatest, user?.id]))
+  useEffect(() => {
+    if (retryAt <= Date.now()) return
+    setNow(Date.now())
+    const timer = setInterval(() => { const current = Date.now(); setNow(current); if (current >= retryAt) clearInterval(timer) }, 1000)
+    return () => clearInterval(timer)
+  }, [retryAt])
   async function send() {
-    if (!body.trim() || sending) return
+    if (!body.trim() || sending || retrySeconds) return
+    const draft = body.trim()
     setSending(true); setError('')
-    try { const { error: err } = await supabase.rpc('send_claim_message', { p_claim_id: id, p_body: body.trim() }); if (err) throw err; setBody(''); await load() }
-    catch (e) { const message = errorMessage(e, 'Could not send your message. Please try again.'); setError(message); toast(message, 'error') }
-    finally { setSending(false) }
+    try {
+      const { error: err } = await supabase.rpc('send_claim_message', { p_claim_id: id, p_body: draft })
+      if (err) throw err
+      setBody(current => current.trim() === draft ? '' : current)
+      setNow(Date.now()); setRetryAt(Date.now() + 5000)
+      await refreshLatest()
+    } catch (e) {
+      if (e?.message === 'MESSAGE_RATE_LIMIT') {
+        const seconds = Math.max(1, Number.parseInt(e.details, 10) || 5)
+        setNow(Date.now()); setRetryAt(Date.now() + seconds * 1000)
+      } else { const message = errorMessage(e, 'Could not send your message. Please try again.'); setError(message); toast(message, 'error') }
+    } finally { setSending(false) }
   }
+
   const ownPost = claim?.poster_id === user?.id
   const other = ownPost ? claim?.requester : claim?.poster
   const me = ownPost ? claim?.poster : claim?.requester
@@ -73,11 +112,12 @@ export default function Conversation() {
   }
   return <View style={ui.page}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset>
-      <View style={[ui.row, { paddingHorizontal: side, paddingTop: 14, paddingBottom: 12, gap: 12, borderBottomWidth: 1, borderBottomColor: C.line }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/claims')}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><View style={{ flex: 1, minWidth: 0 }}><Text style={[ui.heading, { fontSize: 18 }]} numberOfLines={1}>{claim ? nameOf(other) : 'Conversation'}</Text><Text style={[ui.muted, { fontSize: 12 }]} numberOfLines={1}>{claim?.posts?.item || 'Private conversation'}</Text></View><TouchableOpacity disabled={!claim} onPress={() => setBlockDialog(true)} accessibilityRole="button" accessibilityLabel={blocked ? "Unblock user" : "Block user"} hitSlop={10} style={{ marginRight: 12 }}><Ionicons name="shield-outline" size={22} color={C.green} /></TouchableOpacity><TouchableOpacity onPress={() => load()} accessibilityRole="button" accessibilityLabel="Refresh conversation" hitSlop={10}><Ionicons name="refresh" size={22} color={C.green} /></TouchableOpacity></View>
+      <View style={[ui.row, { paddingHorizontal: side, paddingTop: 14, paddingBottom: 12, gap: 12, borderBottomWidth: 1, borderBottomColor: C.line }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/claims')}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><View style={{ flex: 1, minWidth: 0 }}><Text style={[ui.heading, { fontSize: 18 }]} numberOfLines={1}>{claim ? nameOf(other) : 'Conversation'}</Text><Text style={[ui.muted, { fontSize: 12 }]} numberOfLines={1}>{claim?.posts?.item || 'Private conversation'}</Text></View><TouchableOpacity disabled={!claim} onPress={() => setBlockDialog(true)} accessibilityRole="button" accessibilityLabel={blocked ? "Unblock user" : "Block user"} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}><MaterialCommunityIcons name="shield-outline" size={22} color={C.green} /></TouchableOpacity><TouchableOpacity onPress={() => load()} accessibilityRole="button" accessibilityLabel="Refresh conversation" style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}><MaterialCommunityIcons name="refresh" size={22} color={C.green} /></TouchableOpacity></View>
       <View style={{ backgroundColor: C.sage, marginHorizontal: side, marginTop: 12, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10 }}><Text style={{ color: C.green, fontSize: 13, lineHeight: 19 }}>Keep it safe: don’t share passwords, ID numbers, or other sensitive information. Some offensive words are masked.</Text></View>
       {!!error && <View style={{ paddingHorizontal: side }}><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>{!claim && <TouchableOpacity style={ui.outline} onPress={() => load()}><Text>Try again</Text></TouchableOpacity>}</View>}
+      {!!retrySeconds && <Text accessibilityLiveRegion="polite" style={[ui.muted, { paddingHorizontal: side, marginTop: 8 }]}>Please wait before sending another message. You can send again in {retrySeconds < 60 ? `${retrySeconds} seconds` : `${Math.ceil(retrySeconds / 60)} minutes`}.</Text>}
       <FlatList inverted data={messages} keyExtractor={message => message.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: side, paddingVertical: 14, flexGrow: messages.length ? undefined : 1 }} renderItem={({ item }) => <MessageBubble message={item} mine={item.sender_id === user?.id} sender={item.sender_id === user?.id ? `You (${nameOf(me)})` : nameOf(other)} onReport={item.sender_id !== user?.id ? () => setReportTarget({ messageId: item.id }) : undefined} />} ListEmptyComponent={loading ? <PostListSkeleton variant="notification" count={2} /> : !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 30 }]}>No messages yet.</Text> : null} ListFooterComponent={more ? <TouchableOpacity style={[ui.outline, { marginBottom: 12, alignSelf: 'center', paddingHorizontal: 18 }]} disabled={loading} onPress={() => load(page + 1)} accessibilityRole="button"><Text style={{ color: C.green }}>{loading ? 'Loading...' : 'Load earlier messages'}</Text></TouchableOpacity> : null} />
-      {claim && (open && !blocked ? <View style={{ borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}><View style={[ui.row, { width: '100%', maxWidth: L.tablet ? L.contentWidth : 588, alignSelf: 'center', alignItems: 'flex-end', gap: 8 }]}><TextInput multiline maxLength={1000} value={body} onChangeText={setBody} placeholder="Write a private message" placeholderTextColor={C.muted} accessibilityLabel="Private message" style={[ui.input, { flex: 1, minWidth: 0, minHeight: 48, maxHeight: 110, textAlignVertical: 'center' }]} /><TouchableOpacity style={[ui.button, { width: 52, minWidth: 52, height: 48, paddingHorizontal: 0, opacity: !body.trim() || sending ? 0.55 : 1 }]} disabled={!body.trim() || sending} onPress={send} accessibilityRole="button" accessibilityLabel={sending ? 'Sending message' : 'Send message'}>{sending ? <ActivityIndicator color="white" /> : <Ionicons name="send" size={21} color="white" />}</TouchableOpacity></View></View> : <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: footerBottomPadding(insets.bottom), borderTopWidth: 1, borderTopColor: C.line }}><Text style={[ui.muted, { textAlign: 'center' }]}>{blocked ? 'You blocked this user. Unblock them to resume messaging.' : 'This request is closed. The conversation is read-only.'}</Text></View>)}
+      {claim && (open && !blocked ? <View style={{ borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}><View style={[ui.row, { width: '100%', maxWidth: L.tablet ? L.contentWidth : 588, alignSelf: 'center', alignItems: 'flex-end', gap: 8 }]}><TextInput multiline maxLength={1000} value={body} onChangeText={setBody} placeholder="Write a private message" placeholderTextColor={C.muted} accessibilityLabel="Private message" style={[ui.input, { flex: 1, minWidth: 0, minHeight: 48, maxHeight: 110, textAlignVertical: 'center' }]} /><TouchableOpacity style={[ui.button, { width: 52, minWidth: 52, height: 48, paddingHorizontal: 0, opacity: !body.trim() || sending || retrySeconds ? 0.55 : 1 }]} disabled={!body.trim() || sending || !!retrySeconds} onPress={send} accessibilityRole="button" accessibilityLabel={sending ? 'Sending message' : 'Send message'}>{sending ? <ActivityIndicator color="white" /> : <Ionicons name="send" size={21} color="white" />}</TouchableOpacity></View></View> : <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: footerBottomPadding(insets.bottom), borderTopWidth: 1, borderTopColor: C.line }}><Text style={[ui.muted, { textAlign: 'center' }]}>{blocked ? 'You blocked this user. Unblock them to resume messaging.' : 'This request is closed. The conversation is read-only.'}</Text></View>)}
       <ReportContentModal claimId={id} target={reportTarget} onClose={() => setReportTarget(null)} />
       <Modal visible={blockDialog} transparent animationType="fade" onRequestClose={() => setBlockDialog(false)}><View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><View style={[ui.card, { padding: 18 }]}><Text style={ui.heading}>{blocked ? 'Unblock user?' : 'Block user?'}</Text><Text style={[ui.muted, { marginVertical: 12, lineHeight: 20 }]}>{blocked ? 'Messaging can resume if the other person has not blocked you.' : 'Neither of you can send new messages or make new requests to each other. Existing messages and handover decisions remain available.'}</Text><TouchableOpacity style={ui.button} disabled={sending} onPress={changeBlock} accessibilityRole="button"><Text style={ui.buttonText}>{sending ? 'Please wait...' : blocked ? 'Unblock user' : 'Block user'}</Text></TouchableOpacity><TouchableOpacity style={[ui.outline, { marginTop: 8 }]} disabled={sending} onPress={() => setBlockDialog(false)} accessibilityRole="button"><Text>Cancel</Text></TouchableOpacity></View></View></Modal>
     </KeyboardAvoidingView>

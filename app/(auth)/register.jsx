@@ -41,7 +41,7 @@ export default function Register() {
     <AuthField icon="lock-closed-outline" placeholder="Password" password value={password} onChangeText={setPassword} />
     <AuthField icon="lock-closed-outline" placeholder="Confirm password" password value={confirmPassword} onChangeText={setConfirmPassword} />
     <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8 }}>
-      <TouchableOpacity onPress={() => setAcceptedTerms(!acceptedTerms)} accessibilityRole="checkbox" accessibilityLabel="Agree to the Terms and Conditions" accessibilityState={{ checked: acceptedTerms }} hitSlop={8} style={{ padding: 4 }}>
+      <TouchableOpacity onPress={() => setAcceptedTerms(!acceptedTerms)} accessibilityRole="checkbox" accessibilityLabel="Agree to the Terms and Conditions" accessibilityState={{ checked: acceptedTerms }} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
         <Ionicons name={acceptedTerms ? 'checkbox' : 'square-outline'} size={23} color="#14551e" />
       </TouchableOpacity>
       <Text style={{ flex: 1, color: '#625a52', fontSize: 14, lineHeight: 20 }}>I agree to the <Text accessibilityRole="link" onPress={() => setShowTerms(true)} style={{ color: '#14551e', fontWeight: '700' }}>Terms and Conditions</Text></Text>

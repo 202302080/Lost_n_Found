@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUser } from '../../hooks/useUser'
 import AccountLoadError from '../../components/AccountLoadError'
 import Wordmark from '../../components/Wordmark'
+import AuthStatusBar from '../../components/AuthStatusBar'
 import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AuthHero, authHeroLayout, isAuthSplit } from '../../components/AuthHero'
 import { StartupLoading } from '../../components/MotionUI'
 
@@ -61,7 +62,7 @@ export default function Welcome() {
           </View>
         </View>
       </ScrollView>
-
+      <AuthStatusBar art={AUTH_ART.welcome} layout={hero} inset={insets.top} split={split} />
     </View>
   )
 }

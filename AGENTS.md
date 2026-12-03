@@ -6,3 +6,4 @@
 - On authentication screens, keep the primary button inside the form card above the secondary links, rather than in a separate fixed footer.
 - Bundle built-in app artwork from `assets/img`; use remote storage URLs only for user-uploaded content.
 - Bottom sheets with a visible drag handle must support dragging down to dismiss, without interfering with content scrolling.
+- Keep focused text fields and primary form actions visible above the keyboard on Android and iOS. Use keyboard-aware scrolling for long forms and test text-entry dialogs and bottom sheets.

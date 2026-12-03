@@ -66,7 +66,8 @@ export default function ResetPassword() {
 
   function goBack() {
     if (step === 'code') { setStep('email'); setCode(''); setMessage(null); return }
-    if (params.from === 'edit-profile') router.replace('/(dashboard)/edit-profile')
+    if (params.from === 'profile') router.replace('/(dashboard)/profile')
+    else if (params.from === 'edit-profile') router.replace('/(dashboard)/edit-profile')
     else router.replace('/login')
   }
 
@@ -92,6 +93,6 @@ export default function ResetPassword() {
       <MotionPressable style={authStyles.button} disabled={busy} onPress={savePassword} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Please wait...' : 'Update password'}</Text></MotionPressable>
 
     </>}
-    <Text style={authStyles.footer}><Text accessibilityRole="link" onPress={() => params.from === 'edit-profile' ? router.replace('/(dashboard)/edit-profile') : router.replace('/login')} style={authStyles.link}>{params.from === 'edit-profile' ? 'Back to edit profile' : 'Back to log in'}</Text></Text>
+    <Text style={authStyles.footer}><Text accessibilityRole="link" onPress={() => params.from === 'profile' ? router.replace('/(dashboard)/profile') : params.from === 'edit-profile' ? router.replace('/(dashboard)/edit-profile') : router.replace('/login')} style={authStyles.link}>{params.from === 'profile' ? 'Back to profile' : params.from === 'edit-profile' ? 'Back to edit profile' : 'Back to log in'}</Text></Text>
   </AuthDesign>
 }
