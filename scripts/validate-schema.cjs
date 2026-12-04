@@ -196,4 +196,5 @@ async function main() {
     console.log('Teardown, repeated teardown, preservation of shared objects and rebuild passed on both paths.')
   } finally { await fresh.close(); await upgraded.close() }
 }
-main().catch(error => { console.error(error); process.exitCode = 1 })
+module.exports = { database, read, actor, admin, scalar, migrations }
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1 })

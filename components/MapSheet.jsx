@@ -7,12 +7,13 @@ import { footerBottomPadding } from '../lib/safeArea'
 import { useKeyboardOcclusion } from '../hooks/useKeyboardOcclusion'
 import { sheetGeometry } from '../lib/sheetGeometry.cjs'
 
-export default function MapSheet({ visible, onClose, title, children, footer, keyboardAware = false, dismissDisabled = false, maxSheetHeight = 760 }) {
+export default function MapSheet({ visible, onClose, title, children, footer, keyboardAware = false, dismissDisabled = false, confirmDiscard = false, maxSheetHeight = 760 }) {
   const insets = useSafeAreaInsets(); const { height } = useWindowDimensions()
   const { keyboardOpen } = useKeyboardOcclusion()
   const rootRef = useRef(null)
   const [rootFrame, setRootFrame] = useState(null)
   const [keyboardTop, setKeyboardTop] = useState(null)
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   const offset = useRef(new Animated.Value(0)).current
   const closeRef = useRef(onClose); closeRef.current = onClose
   const disabledRef = useRef(dismissDisabled); disabledRef.current = dismissDisabled
@@ -33,7 +34,15 @@ export default function MapSheet({ visible, onClose, title, children, footer, ke
     Animated.timing(offset, { toValue: height, duration: 180, useNativeDriver: true }).start(finish)
     setTimeout(finish, 260)
   }
-  const closeAction = useRef(close); closeAction.current = close
+  const requestClose = () => {
+    if (disabledRef.current || closing.current) return
+    if (confirmDiscard) {
+      Animated.spring(offset, { toValue: 0, useNativeDriver: true }).start()
+      Keyboard.dismiss()
+      setConfirmingDiscard(true)
+    } else close()
+  }
+  const closeAction = useRef(requestClose); closeAction.current = requestClose
   const pan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => !disabledRef.current,
     onPanResponderMove: (_, gesture) => offset.setValue(Math.max(0, gesture.dy)),
@@ -43,7 +52,7 @@ export default function MapSheet({ visible, onClose, title, children, footer, ke
     },
     onPanResponderTerminate: () => Animated.spring(offset, { toValue: 0, useNativeDriver: true }).start(),
   })).current
-  useEffect(() => { if (visible) { closing.current = false; offset.setValue(0) } }, [visible, offset])
+  useEffect(() => { if (visible) { closing.current = false; setConfirmingDiscard(false); offset.setValue(0) } }, [visible, offset])
   useEffect(() => {
     if (!visible || !keyboardAware) { setKeyboardTop(null); return }
     let timer
@@ -62,15 +71,16 @@ export default function MapSheet({ visible, onClose, title, children, footer, ke
   // on Android a re-shown Modal reuses its old window, which lost the
   // nav-bar setting and made Done untappable from the second open on.
   if (!visible) return null
-  return <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={close}>
+  return <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={() => confirmingDiscard ? setConfirmingDiscard(false) : requestClose()}>
     <View ref={rootRef} collapsable={false} onLayout={measureRoot} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0005', paddingTop: safeTop, paddingBottom: overlap }}>
-      <Pressable style={{ flex: 1 }} onPress={close} accessibilityRole="button" accessibilityLabel={`Close ${title}`} />
+      <Pressable style={{ flex: 1 }} onPress={requestClose} accessibilityRole="button" accessibilityLabel={`Close ${title}`} />
       <Animated.View style={{ height: sheetHeight, maxHeight: '100%', backgroundColor: C.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden', transform: [{ translateY: offset }] }}>
         <View {...pan.panHandlers} collapsable={false} style={{ height: 38, alignItems: 'center', justifyContent: 'center' }}><View pointerEvents="none" style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: C.line }} /></View>
-        <View style={[ui.row, { paddingHorizontal: 16, paddingBottom: 12, gap: 12 }]}><TouchableOpacity onPress={close} accessibilityLabel="Back" accessibilityRole="button" hitSlop={12}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><View {...pan.panHandlers} collapsable={false} style={{ flex: 1, minHeight: 32, justifyContent: 'center' }}><Text pointerEvents="none" style={ui.heading}>{title}</Text></View></View>
+        <View style={[ui.row, { paddingHorizontal: 16, paddingBottom: 12, gap: 12 }]}><TouchableOpacity onPress={requestClose} accessibilityLabel="Back" accessibilityRole="button" hitSlop={12}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><View {...pan.panHandlers} collapsable={false} style={{ flex: 1, minHeight: 32, justifyContent: 'center' }}><Text pointerEvents="none" style={ui.heading}>{title}</Text></View></View>
         {children}
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: keyboardAware && keyboardOpen ? 10 : footerBottomPadding(insets.bottom), borderTopWidth: 1, borderTopColor: C.line }}>{typeof footer === 'function' ? footer(close) : footer}</View>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: keyboardAware && keyboardOpen ? 10 : footerBottomPadding(insets.bottom), borderTopWidth: 1, borderTopColor: C.line }}>{typeof footer === 'function' ? footer(requestClose) : footer}</View>
       </Animated.View>
+      {confirmingDiscard && <View accessibilityViewIsModal style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#0008', justifyContent: 'center', paddingHorizontal: 24, paddingTop: insets.top, paddingBottom: insets.bottom }}><View style={[ui.card, { padding: 20, marginBottom: 0 }]}><Text accessibilityRole="header" style={ui.heading}>Discard changes?</Text><Text style={[ui.muted, { marginVertical: 12, lineHeight: 21 }]}>Your changes have not been saved.</Text><TouchableOpacity accessibilityRole="button" style={ui.button} onPress={() => setConfirmingDiscard(false)}><Text style={ui.buttonText}>Keep editing</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginTop: 8 }]} onPress={() => { setConfirmingDiscard(false); close() }}><Text style={{ color: C.text, fontWeight: '700' }}>Discard</Text></TouchableOpacity></View></View>}
     </View>
   </Modal>
 }

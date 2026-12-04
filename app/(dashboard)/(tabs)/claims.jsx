@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, Keyboard, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
-import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
+import SheetFormScrollView from '../../../components/SheetFormScrollView'
 import { PostListSkeleton } from '../../../components/MotionUI'
 import MapSheet from '../../../components/MapSheet'
 import FilterDateField from '../../../components/FilterDateField'
@@ -69,14 +70,14 @@ export default function Claims({ onBack, postSpecific = false, archived = false 
     ListEmptyComponent={!loading && !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 24 }]}>{hasFilter ? 'No matching requests. Try another search or status.' : isArchive ? 'Completed, declined, and cancelled requests will appear here.' : postSpecific ? 'No active requests for this post.' : 'No active requests yet. Responses to your posts and requests you send will appear here.'}</Text> : null}
     ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !claims.length ? <PostListSkeleton variant={postSpecific ? "request-detail" : "request"} grouped columns={columns} /> : null} /></KeyboardAvoidingView>
     <MapSheet visible={filterOpen} onClose={() => setFilterOpen(false)} title="Filters" keyboardAware footer={<TouchableOpacity style={ui.button} accessibilityRole="button" onPress={() => { try { const from = postDateBound(draftRange.startDate, draftRange.startTime); const before = postDateBound(draftRange.endDate, draftRange.endTime, true); if (from && before && from >= before) throw new Error('The start must be before the end.'); if (!postSpecific) setType(draftType); setStatus(draftStatus); setDateRange({ ...draftRange, from, before }); setFilterOpen(false) } catch (e) { setDateError(e.message) } }}><Text style={ui.buttonText}>Apply filters</Text></TouchableOpacity>}>
-      <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" bottomOffset={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }}>
+      <SheetFormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }}>
         <TouchableOpacity accessibilityRole="button" onPress={() => { setDraftType('all'); setDraftStatus('all'); setDraftRange(emptyRange); setDateError('') }} style={{ alignSelf: 'flex-end', paddingVertical: 8 }}><Text style={{ color: C.green, fontWeight: '700' }}>Reset</Text></TouchableOpacity>
         {!postSpecific && <><Text style={{ color: C.text, fontSize: 14, fontWeight: '700', marginBottom: 8 }}>Post type</Text><View style={[ui.row, { gap: 8, flexWrap: 'wrap', marginBottom: 16 }]}>{[['all', 'All'], ['lost', 'Lost'], ['found', 'Found']].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: draftType === value }} onPress={() => setDraftType(value)} style={{ minHeight: 40, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1, borderColor: draftType === value ? C.green : C.line, backgroundColor: draftType === value ? C.sage : C.card, justifyContent: 'center' }}><Text style={{ color: draftType === value ? C.green : C.text, fontWeight: draftType === value ? '700' : '500' }}>{label}</Text></TouchableOpacity>)}</View></>}
         <Text style={{ color: C.text, fontSize: 14, fontWeight: '700', marginBottom: 8 }}>Request status</Text><View style={[ui.row, { gap: 8, flexWrap: 'wrap' }]}>{availableStatuses.map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: draftStatus === value }} onPress={() => setDraftStatus(value)} style={{ minHeight: 40, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1, borderColor: draftStatus === value ? C.green : C.line, backgroundColor: draftStatus === value ? C.sage : C.card, justifyContent: 'center' }}><Text style={{ color: draftStatus === value ? C.green : C.text, fontWeight: draftStatus === value ? '700' : '500' }}>{label}</Text></TouchableOpacity>)}</View>
         <Text style={{ color: C.text, fontSize: 14, fontWeight: '700', marginTop: 18, marginBottom: 4 }}>Date and time requested</Text><Text style={[ui.muted, { fontSize: 12, marginBottom: 10 }]}>Optional ? uses your local time</Text>
         {[["From", "startDate", "startTime"], ["To", "endDate", "endTime"]].map(([label, dateKey, timeKey]) => <FilterDateField key={label} label={label} date={draftRange[dateKey]} time={draftRange[timeKey]} onChange={({ date, time }) => { setDraftRange(previous => ({ ...previous, [dateKey]: date, [timeKey]: time })); setDateError('') }} />)}
         {!!dateError && <Text style={ui.error} accessibilityLiveRegion="polite">{dateError}</Text>}
-      </KeyboardAwareScrollView>
+      </SheetFormScrollView>
     </MapSheet>
   </View>
 }

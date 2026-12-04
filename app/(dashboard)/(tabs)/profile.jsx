@@ -26,7 +26,7 @@ export default function Profile() {
   const router = useRouter()
   const { user, logout } = useUser()
   const { pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications } = useNotifications()
-  const [dialog, setDialog] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [showTerms, setShowTerms] = useState(false)
+  const [dialog, setDialog] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [showTerms, setShowTerms] = useState(false); const [policyDocument, setPolicyDocument] = useState('terms')
   const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'CVSU user'
   const pushLabel = pushState === 'enabled' ? 'On' : pushState === 'checking' ? 'Checking...' : pushState === 'development-build-required' ? 'Requires a development build' : pushState === 'unsupported' ? 'Available in the mobile app' : 'Off'
   const openDialog = value => { setError(''); setDialog(value) }
@@ -55,12 +55,13 @@ export default function Profile() {
       <Section title="Preferences"><AccountRow icon="bell-outline" title="Phone notifications" subtitle={pushLabel} onPress={() => openDialog('notifications')} last /></Section>
       <Section title="Help & information">
         <AccountRow icon="book-open-page-variant-outline" title="Claiming guidance" onPress={() => openDialog('guidance')} />
-        <AccountRow icon="file-document-outline" title="Terms and Conditions" onPress={() => setShowTerms(true)} />
+        <AccountRow icon="file-document-outline" title="Terms and Conditions" onPress={() => { setPolicyDocument('terms'); setShowTerms(true) }} />
+        <AccountRow icon="shield-lock-outline" title="Privacy Notice" onPress={() => { setPolicyDocument('privacy'); setShowTerms(true) }} />
         <AccountRow icon="information-outline" title="About" subtitle={`Version ${Constants.expoConfig?.version || 'Unavailable'}`} onPress={() => router.push('/(dashboard)/about')} last />
       </Section>
       <TouchableOpacity accessibilityRole="button" onPress={() => openDialog('logout')} style={{ minHeight: 52, marginTop: 24, borderWidth: 1, borderColor: '#e7c4bf', borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}><MaterialCommunityIcons name="logout" size={20} color="#a63429" /><Text style={{ color: '#a63429', fontWeight: '700' }}>Log out</Text></TouchableOpacity>
     </ScrollView>
-    <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
+    <TermsModal visible={showTerms} document={policyDocument} onClose={() => setShowTerms(false)} />
     <Modal transparent visible={!!dialog} animationType="fade" onRequestClose={() => !busy && !pushBusy && setDialog('')}><View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0008' }}><View style={[ui.card, { padding: 20 }]}>
       <Text style={ui.heading}>{dialog === 'logout' ? 'Log out?' : dialog === 'notifications' ? 'Phone notifications' : 'Claiming guidance'}</Text>
       <Text style={[ui.muted, { marginVertical: 14, lineHeight: 21 }]}>{dialog === 'logout' ? 'You will need to log in again to access your account.' : dialog === 'notifications' ? (pushState === 'enabled' ? 'Turn off phone alerts on this device? Your in-app notification inbox will still work.' : pushState === 'development-build-required' ? 'Phone alerts require a development build. In-app notifications remain available.' : pushState === 'unsupported' ? 'Phone alerts are available in the mobile app. In-app notifications remain available.' : 'Receive phone alerts for requests, handovers and messages. The alert will not include message contents.') : 'For a found item, ask the claimant to describe a detail not shown in the post. Arrange a safe handover, then both participants confirm it in Requests.'}</Text>

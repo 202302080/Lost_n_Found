@@ -22,11 +22,12 @@ export default function Register() {
   const [error, setError] = useState('')
   const [acceptedTerms, setAcceptedTerms] = useState(false)
   const [showTerms, setShowTerms] = useState(false)
+  const [policyDocument, setPolicyDocument] = useState('terms')
   async function submit() {
     setError('')
     let values
     try { values = validateSignup({ firstName, lastName, email, password, confirmPassword }) } catch (err) { setError(err.message); return }
-    if (!acceptedTerms) { setError('Please agree to the Terms and Conditions.'); return }
+    if (!acceptedTerms) { setError('Please agree to the Terms and acknowledge the Privacy Notice.'); return }
     setLoading(true)
     try {
       await register(values.email, password, values.firstName, values.lastName)
@@ -41,12 +42,12 @@ export default function Register() {
     <AuthField icon="lock-closed-outline" placeholder="Password" password value={password} onChangeText={setPassword} />
     <AuthField icon="lock-closed-outline" placeholder="Confirm password" password value={confirmPassword} onChangeText={setConfirmPassword} />
     <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8 }}>
-      <TouchableOpacity onPress={() => setAcceptedTerms(!acceptedTerms)} accessibilityRole="checkbox" accessibilityLabel="Agree to the Terms and Conditions" accessibilityState={{ checked: acceptedTerms }} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+      <TouchableOpacity onPress={() => setAcceptedTerms(!acceptedTerms)} accessibilityRole="checkbox" accessibilityLabel="Agree to the Terms and Conditions and acknowledge the Privacy Notice" accessibilityState={{ checked: acceptedTerms }} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
         <Ionicons name={acceptedTerms ? 'checkbox' : 'square-outline'} size={23} color="#14551e" />
       </TouchableOpacity>
-      <Text style={{ flex: 1, color: '#625a52', fontSize: 14, lineHeight: 20 }}>I agree to the <Text accessibilityRole="link" onPress={() => setShowTerms(true)} style={{ color: '#14551e', fontWeight: '700' }}>Terms and Conditions</Text></Text>
+      <Text style={{ flex: 1, color: '#625a52', fontSize: 14, lineHeight: 20 }}>I agree to the <Text accessibilityRole="link" onPress={() => { setPolicyDocument('terms'); setShowTerms(true) }} style={{ color: '#14551e', fontWeight: '700' }}>Terms and Conditions</Text> and acknowledge the <Text accessibilityRole="link" onPress={() => { setPolicyDocument('privacy'); setShowTerms(true) }} style={{ color: '#14551e', fontWeight: '700' }}>Privacy Notice</Text>.</Text>
     </View>
-    <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
+    <TermsModal visible={showTerms} document={policyDocument} onClose={() => setShowTerms(false)} />
     {!!error && <AuthNotice error>{error}</AuthNotice>}
 
     <MotionPressable style={authStyles.button} disabled={loading} onPress={submit} accessibilityRole="button"><Text style={authStyles.buttonText}>{loading ? 'Creating account…' : 'Create account'}</Text></MotionPressable>
