@@ -17,10 +17,18 @@ drop policy if exists images_delete_own on storage.objects;
 
 -- The post table must be removed first because it references profiles.
 -- No CASCADE: unexpected dependencies cause the transaction to fail safely.
-drop trigger if exists notify_claim_activity on public.post_claims;
-drop trigger if exists notify_claim_message on public.claim_messages;
+do $$ begin
+  if to_regclass('public.post_claims') is not null then
+    execute 'drop trigger if exists notify_claim_activity on public.post_claims';
+    execute 'drop trigger if exists clear_handover_code on public.post_claims';
+  end if;
+  if to_regclass('public.claim_messages') is not null then
+    execute 'drop trigger if exists notify_claim_message on public.claim_messages';
+  end if;
+end $$;
 drop function if exists private.notify_claim_activity();
 drop function if exists private.notify_claim_message();
+drop function if exists private.clear_handover_code();
 drop function if exists public.register_push_device(text);
 drop function if exists public.unregister_push_device(text);
 drop function if exists public.get_my_sessions();
@@ -30,10 +38,27 @@ drop function if exists public.get_post_request_state(uuid);
 drop function if exists public.request_claim_reopen(uuid);
 drop function if exists public.respond_claim_reopen(uuid,boolean);
 drop table if exists public.claim_reopen_requests;
+drop function if exists public.create_post_claim_with_contact(uuid,text,text,text);
+drop function if exists public.set_requester_claim_contact(uuid,text,text);
+drop function if exists public.get_request_counterparty_contact(uuid);
+drop function if exists public.get_own_request_contact(uuid);
+drop function if exists public.get_accepted_request_contact(uuid);
+drop function if exists public.generate_handover_code(uuid);
+drop function if exists public.get_handover_code_status(uuid);
+drop function if exists public.verify_handover_code(uuid,text,text);
+drop function if exists public.complete_handover(uuid);
+drop function if exists public.transition_post_claim_legacy(uuid,text);
+drop table if exists private.requester_claim_contact;
+drop table if exists private.handover_codes;
+drop table if exists private.handover_attempts;
+drop table if exists private.handover_issuance;
 drop table if exists private.claim_message_rate_events;
 drop function if exists public.create_post_claim(uuid,text);
 drop function if exists public.send_claim_message(uuid,text);
 drop function if exists public.report_claim_content(uuid,uuid,text);
+drop function if exists public.report_claim_content_categorized(uuid,uuid,text,text);
+drop function if exists public.list_my_chat_reports(integer);
+drop table if exists private.chat_report_replies;
 drop table if exists public.chat_reports;
 drop function if exists private.communication_blocked(uuid,uuid);
 drop function if exists private.mask_chat_profanity(text);

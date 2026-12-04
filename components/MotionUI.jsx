@@ -100,6 +100,18 @@ export function DetailSkeleton({ form = false, request = false }) {
   const { width } = useWindowDimensions()
   return <Skeleton>{form ? <View><View style={{ flexDirection: 'row', gap: 10, marginBottom: 18 }}><View style={[block, { flex: 1, height: 92 }]} /><View style={[block, { flex: 1, height: 92 }]} /></View>{line('30%')}<View style={[block, { height: 105, marginTop: 10, marginBottom: 18 }]} />{[1, 2, 3].map(i => <View key={i} style={{ marginBottom: 14 }}>{line('28%')}<View style={[block, { height: 44, marginTop: 8 }]} /></View>)}</View> : request ? <View><View style={[block, { height: 102, marginBottom: 12 }]} /><View style={[block, { height: 76, marginBottom: 22 }]} />{line('45%')}<View style={[block, { height: 104, marginTop: 10, marginBottom: 22 }]} />{line('55%')}{line('90%', 12)}<View style={[block, { width: '70%', height: 75, marginTop: 16, alignSelf: 'flex-end' }]} /></View> : <View><View style={[block, { width: '100%', aspectRatio: width < 600 ? 1 : 1.4, marginBottom: 12, borderRadius: 14 }]} />{line('35%')}{line('60%', 12)}<View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 18 }}><View style={[block, { width: 42, height: 42, borderRadius: 21 }]} /><View style={{ flex: 1 }}>{line('25%')}{line('50%', 8)}</View></View>{line('94%', 18)}{line('78%', 10)}{line('65%', 18)}{line('55%', 12)}</View>}</Skeleton>
 }
+export function RequestDetailSkeleton({ wide = false }) {
+  const card = { backgroundColor: C.card, borderWidth: 1, borderColor: '#e9e5df', borderRadius: 16, padding: 16, marginBottom: 12 }
+  return <Skeleton><View style={wide ? { flexDirection: 'row', gap: 28, alignItems: 'flex-start' } : null}>
+    <View style={wide ? { flex: 1, minWidth: 0 } : null}>
+      <View style={card}>{line('25%')}{line('65%', 10)}{line('30%', 10)}</View>
+      <View style={card}>{line('44%')}<View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, marginTop: 18 }}><View style={[block, { width: 30, height: 30, borderRadius: 15 }]} /><View style={[block, { height: 3, flex: 1, borderRadius: 0 }]} /><View style={[block, { width: 30, height: 30, borderRadius: 15 }]} /><View style={[block, { height: 3, flex: 1, borderRadius: 0 }]} /><View style={[block, { width: 30, height: 30, borderRadius: 15 }]} /></View><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>{line('23%')}{line('25%')}{line('23%')}</View>{line('85%', 18)}</View>
+      <View style={[card, { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }]}><View style={[block, { width: 48, height: 48, borderRadius: 24 }]} /><View style={{ flex: 1 }}>{line('45%')}{line('30%', 8)}</View></View>
+      <View style={{ marginTop: 12, marginBottom: 10 }}>{line('38%')}</View><View style={card}>{line('30%')}{line('90%', 10)}{line('68%', 10)}{line('35%', 10)}</View>
+    </View>
+    <View style={wide ? { flex: 1, minWidth: 0 } : { marginTop: 8 }}>{line('45%')}{line('90%', 14)}{line('72%', 8)}<View style={[block, { width: '70%', height: 72, marginTop: 18, borderRadius: 14 }]} /></View>
+  </View></Skeleton>
+}
 export function ProfileSkeleton({ grouped = false, columns = 1 }) {
   return <Skeleton><View style={{ alignItems: 'center', marginBottom: 26 }}><View style={[block, { width: 96, height: 96, borderRadius: 48 }]} /><View style={[block, { width: 145, height: 16, marginTop: 12 }]} /><View style={[block, { width: 100, height: 12, marginTop: 8 }]} /></View>{line('40%')}<View style={{ height: 14 }} /><PostListSkeleton count={2} grouped={grouped} columns={columns} /></Skeleton>
 }

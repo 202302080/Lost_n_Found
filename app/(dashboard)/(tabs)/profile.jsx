@@ -49,7 +49,8 @@ export default function Profile() {
       <Section title="Account & security">
         <AccountRow icon="lock-outline" title="Change password" onPress={() => router.push('/(dashboard)/change-password')} />
         <AccountRow icon="devices" title="Active sessions" subtitle="Manage signed-in devices" onPress={() => router.push('/(dashboard)/sessions')} />
-        <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} last />
+        <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} />
+        <AccountRow icon="flag-outline" title="My reports" subtitle="View response and message reports" onPress={() => router.push('/(dashboard)/my-reports')} last />
       </Section>
       <Section title="Preferences"><AccountRow icon="bell-outline" title="Phone notifications" subtitle={pushLabel} onPress={() => openDialog('notifications')} last /></Section>
       <Section title="Help & information">

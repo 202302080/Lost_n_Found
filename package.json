@@ -6,7 +6,8 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "validate:schema": "node scripts/validate-schema.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/nunito": "^0.4.2",
@@ -31,6 +32,7 @@
     "expo-navigation-bar": "~58.0.4",
     "expo-notifications": "~58.1.9",
     "expo-router": "~58.0.33",
+    "expo-secure-store": "~58.0.3",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "qrcode-generator": "^2.0.4",
@@ -49,6 +51,7 @@
   },
   "private": true,
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   },

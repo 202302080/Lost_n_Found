@@ -737,3 +737,327 @@ end; $$;
 revoke all on function public.get_post_request_state(uuid), public.request_claim_reopen(uuid), public.respond_claim_reopen(uuid, boolean) from public, anon, authenticated;
 grant execute on function public.get_post_request_state(uuid), public.request_claim_reopen(uuid), public.respond_claim_reopen(uuid, boolean) to authenticated;
 commit;
+
+-- BEGIN MIGRATION 20261210000000_secure_handover.sql
+begin;
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+-- Existing partial confirmations predate code verification and must start again.
+alter table public.post_claims disable trigger notify_claim_activity;
+update public.post_claims set poster_confirmed_at = null, requester_confirmed_at = null
+  where status = 'accepted' and (poster_confirmed_at is not null or requester_confirmed_at is not null);
+alter table public.post_claims enable trigger notify_claim_activity;
+
+create table private.handover_codes (
+  claim_id uuid primary key references public.post_claims(id) on delete cascade,
+  recipient_id uuid not null,
+  salt text not null,
+  code_hash bytea not null,
+  token_hash bytea not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  verified_at timestamptz
+);
+create table private.handover_attempts (actor_id uuid not null, attempted_at timestamptz not null default now());
+create index handover_attempts_actor_time on private.handover_attempts(actor_id, attempted_at desc);
+create table private.handover_issuance (actor_id uuid not null, issued_at timestamptz not null default now());
+create index handover_issuance_actor_time on private.handover_issuance(actor_id, issued_at desc);
+revoke all on private.handover_codes, private.handover_attempts, private.handover_issuance from public, anon, authenticated;
+
+-- Retain the existing transition logic for non-confirm actions, inaccessible to clients.
+alter function public.transition_post_claim(uuid,text) rename to transition_post_claim_legacy;
+revoke all on function public.transition_post_claim_legacy(uuid,text) from public, anon, authenticated;
+create function public.transition_post_claim(p_claim_id uuid, p_action text)
+returns text language plpgsql security definer set search_path = '' as $$
+begin
+  if p_action = 'confirm' then raise exception 'Use the secure handover confirmation.'; end if;
+  return public.transition_post_claim_legacy(p_claim_id, p_action);
+end; $$;
+
+create function public.generate_handover_code(p_claim_id uuid)
+returns table (code text, token text, expires_at timestamptz)
+language plpgsql security definer set search_path = '' as $$
+declare c public.post_claims%rowtype; p public.posts%rowtype; post_uuid uuid; recipient uuid; secret text; random_code text; random_token text; expiry timestamptz; t timestamptz := clock_timestamp();
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('handover-issue:' || auth.uid()::text, 0));
+  select post_id into post_uuid from public.post_claims where id = p_claim_id;
+  if post_uuid is null then raise exception 'Request not found.'; end if;
+  select * into p from public.posts where id = post_uuid for update;
+  select * into c from public.post_claims where id = p_claim_id for update;
+  recipient := case when p.type = 'lost' then c.poster_id else c.requester_id end;
+  if c.status <> 'accepted' or p.status <> 'active' or auth.uid() <> recipient then raise exception 'This handover is unavailable.'; end if;
+  if c.poster_confirmed_at is not null or c.requester_confirmed_at is not null then raise exception 'The handover has already been verified.'; end if;
+  delete from private.handover_issuance where actor_id = auth.uid() and issued_at < t - interval '1 hour';
+  if exists (select 1 from private.handover_issuance where actor_id = auth.uid() and issued_at > t - interval '30 seconds') or
+    (select count(*) from private.handover_issuance where actor_id = auth.uid()) >= 5 then raise exception 'Please wait before generating another handover code.'; end if;
+  secret := gen_random_uuid()::text || gen_random_uuid()::text;
+  random_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  random_code := lpad(((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))::bit(32)::bigint % 1000000)::text), 6, '0');
+  expiry := t + interval '10 minutes';
+  insert into private.handover_codes(claim_id, recipient_id, salt, code_hash, token_hash, created_at, expires_at, verified_at)
+    values (c.id, recipient, secret, extensions.digest(secret || random_code, 'sha256'), extensions.digest(secret || random_token, 'sha256'), t, expiry, null)
+    on conflict (claim_id) do update set recipient_id = excluded.recipient_id, salt = excluded.salt, code_hash = excluded.code_hash, token_hash = excluded.token_hash, created_at = excluded.created_at, expires_at = excluded.expires_at, verified_at = null;
+  insert into private.handover_issuance(actor_id, issued_at) values (auth.uid(), t);
+  return query select random_code, random_token, expiry;
+end; $$;
+
+create function public.verify_handover_code(p_claim_id uuid, p_code text default null, p_token text default null)
+returns text language plpgsql security definer set search_path = '' as $$
+declare c public.post_claims%rowtype; p public.posts%rowtype; h private.handover_codes%rowtype; post_uuid uuid; recipient uuid; t timestamptz := clock_timestamp(); valid boolean;
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('handover-attempt:' || auth.uid()::text, 0));
+  select post_id into post_uuid from public.post_claims where id = p_claim_id;
+  if post_uuid is null then raise exception 'Request not found.'; end if;
+  select * into p from public.posts where id = post_uuid for update;
+  select * into c from public.post_claims where id = p_claim_id for update;
+  recipient := case when p.type = 'lost' then c.poster_id else c.requester_id end;
+  if c.status <> 'accepted' or p.status <> 'active' or auth.uid() not in (c.poster_id, c.requester_id) or auth.uid() = recipient then raise exception 'This handover is unavailable.'; end if;
+  delete from private.handover_attempts where actor_id = auth.uid() and attempted_at < t - interval '10 minutes';
+  if (select count(*) from private.handover_attempts where actor_id = auth.uid()) >= 5 then return 'rate_limited'; end if;
+  select * into h from private.handover_codes where claim_id = c.id for update;
+  if not found or h.expires_at <= t or h.verified_at is not null then return 'expired'; end if;
+  valid := (p_code ~ '^[0-9]{6}$' and p_token is null and extensions.digest(h.salt || p_code, 'sha256') = h.code_hash)
+    or (p_token ~ '^[0-9a-f]{64}$' and p_code is null and extensions.digest(h.salt || p_token, 'sha256') = h.token_hash);
+  if not coalesce(valid, false) then insert into private.handover_attempts(actor_id, attempted_at) values (auth.uid(), t); return 'invalid'; end if;
+  update private.handover_codes set verified_at = t where claim_id = c.id;
+  perform public.transition_post_claim_legacy(c.id, 'confirm');
+  return 'verified';
+end; $$;
+
+create function public.complete_handover(p_claim_id uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare c public.post_claims%rowtype; p public.posts%rowtype; post_uuid uuid; recipient uuid;
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  select post_id into post_uuid from public.post_claims where id = p_claim_id;
+  if post_uuid is null then raise exception 'Request not found.'; end if;
+  select * into p from public.posts where id = post_uuid for update;
+  select * into c from public.post_claims where id = p_claim_id for update;
+  recipient := case when p.type = 'lost' then c.poster_id else c.requester_id end;
+  if c.status <> 'accepted' or p.status <> 'active' or auth.uid() <> recipient or not exists (select 1 from private.handover_codes where claim_id = c.id and recipient_id = recipient and verified_at is not null) then raise exception 'This handover is unavailable.'; end if;
+  return public.transition_post_claim_legacy(c.id, 'confirm');
+end; $$;
+
+create function private.clear_handover_code() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.status <> 'accepted' then delete from private.handover_codes where claim_id = new.id; end if;
+  return new;
+end; $$;
+create trigger clear_handover_code after update of status on public.post_claims for each row execute function private.clear_handover_code();
+revoke all on function private.clear_handover_code() from public, anon, authenticated;
+revoke all on function public.transition_post_claim(uuid,text), public.generate_handover_code(uuid), public.verify_handover_code(uuid,text,text), public.complete_handover(uuid) from public, anon;
+grant execute on function public.transition_post_claim(uuid,text), public.generate_handover_code(uuid), public.verify_handover_code(uuid,text,text), public.complete_handover(uuid) to authenticated;
+
+do $$ begin
+  if exists (select 1 from pg_catalog.pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_catalog.pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'post_claims') then
+    alter publication supabase_realtime add table public.post_claims;
+  end if;
+end $$;
+commit;
+-- END MIGRATION 20261210000000_secure_handover.sql
+
+-- BEGIN MIGRATION 20261211000000_accepted_request_contact.sql
+begin;
+
+-- Only the requester in an accepted handover may see the poster's contact.
+create function public.get_accepted_request_contact(p_claim_id uuid)
+returns table(contact text, messenger text)
+language sql stable security definer set search_path = '' as $$
+  select p.contact, p.messenger
+  from public.post_claims c
+  join public.posts p on p.id = c.post_id and p.user_id = c.poster_id
+  where c.id = p_claim_id
+    and c.requester_id = auth.uid()
+    and c.status = 'accepted'
+    and p.status = 'active'
+    and coalesce(private.is_verified_cvsu_user(), false)
+    and not private.communication_blocked(c.poster_id, c.requester_id);
+$$;
+revoke all on function public.get_accepted_request_contact(uuid) from public, anon, authenticated;
+grant execute on function public.get_accepted_request_contact(uuid) to authenticated;
+commit;
+-- END MIGRATION 20261211000000_accepted_request_contact.sql
+
+-- BEGIN MIGRATION 20261212000000_requester_contact.sql
+begin;
+
+-- Requester contact information is not part of the readable claim row.
+create table private.requester_claim_contact (
+  claim_id uuid primary key references public.post_claims(id) on delete cascade,
+  contact text not null check (contact ~ '^09[0-9]{9}$'),
+  messenger text not null check (char_length(trim(messenger)) between 1 and 200)
+);
+revoke all on private.requester_claim_contact from public, anon, authenticated;
+
+create function public.set_requester_claim_contact(p_claim_id uuid, p_contact text, p_messenger text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare c public.post_claims%rowtype;
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  if p_contact is null or p_contact !~ '^09[0-9]{9}$' then raise exception 'Enter an 11-digit Philippine mobile number starting with 09.'; end if;
+  if p_messenger is null or char_length(trim(p_messenger)) not between 1 and 200 then raise exception 'Enter your Messenger account.'; end if;
+  select * into c from public.post_claims where id = p_claim_id for update;
+  if not found or c.requester_id <> auth.uid() or c.status not in ('pending','accepted') then raise exception 'This request is unavailable.'; end if;
+  if private.communication_blocked(c.poster_id, c.requester_id) then raise exception 'Communication is unavailable for this user.'; end if;
+  insert into private.requester_claim_contact(claim_id, contact, messenger) values (c.id, p_contact, trim(p_messenger))
+  on conflict (claim_id) do update set contact = excluded.contact, messenger = excluded.messenger;
+  -- Notify claim subscribers without exposing the private contact values.
+  update public.post_claims set updated_at = now() where id = c.id;
+end; $$;
+
+create function public.create_post_claim_with_contact(p_post_id uuid, p_details text, p_contact text, p_messenger text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare result_id uuid;
+begin
+  result_id := public.create_post_claim(p_post_id, p_details);
+  perform public.set_requester_claim_contact(result_id, p_contact, p_messenger);
+  return result_id;
+end; $$;
+
+-- Each side can access only the other participant's contact during an accepted handover.
+create function public.get_request_counterparty_contact(p_claim_id uuid)
+returns table(contact text, messenger text)
+language sql stable security definer set search_path = '' as $$
+  select case when auth.uid() = c.requester_id then p.contact else r.contact end,
+         case when auth.uid() = c.requester_id then p.messenger else r.messenger end
+  from public.post_claims c
+  join public.posts p on p.id = c.post_id and p.user_id = c.poster_id
+  left join private.requester_claim_contact r on r.claim_id = c.id
+  where c.id = p_claim_id and auth.uid() in (c.poster_id, c.requester_id)
+    and c.status = 'accepted' and p.status = 'active'
+    and coalesce(private.is_verified_cvsu_user(), false)
+    and not private.communication_blocked(c.poster_id, c.requester_id);
+$$;
+
+create function public.get_own_request_contact(p_claim_id uuid)
+returns table(contact text, messenger text)
+language sql stable security definer set search_path = '' as $$
+  select r.contact, r.messenger from private.requester_claim_contact r
+  join public.post_claims c on c.id = r.claim_id
+  where c.id = p_claim_id and c.requester_id = auth.uid() and c.status in ('pending','accepted')
+    and coalesce(private.is_verified_cvsu_user(), false);
+$$;
+
+revoke all on function public.set_requester_claim_contact(uuid,text,text), public.create_post_claim_with_contact(uuid,text,text,text), public.get_request_counterparty_contact(uuid), public.get_own_request_contact(uuid) from public, anon, authenticated;
+grant execute on function public.set_requester_claim_contact(uuid,text,text), public.create_post_claim_with_contact(uuid,text,text,text), public.get_request_counterparty_contact(uuid), public.get_own_request_contact(uuid) to authenticated;
+commit;
+-- END MIGRATION 20261212000000_requester_contact.sql
+
+-- BEGIN MIGRATION 20261213000000_handover_code_lifetime.sql
+begin;
+
+-- Keep issuance history separate from the code so cancellation cannot reset the cooldown.
+alter table private.handover_issuance add column claim_id uuid references public.post_claims(id) on delete cascade;
+update private.handover_issuance i set claim_id = h.claim_id
+  from private.handover_codes h where i.actor_id = h.recipient_id and i.issued_at = h.created_at;
+create index handover_issuance_claim_time on private.handover_issuance(claim_id, issued_at desc);
+
+create function public.get_handover_code_status(p_claim_id uuid)
+returns table(expires_at timestamptz, next_available_at timestamptz, verified boolean, server_time timestamptz)
+language plpgsql security definer set search_path = '' as $$
+declare c public.post_claims%rowtype; p public.posts%rowtype; recipient uuid; h private.handover_codes%rowtype; next_issue timestamptz; t timestamptz := clock_timestamp();
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  select * into c from public.post_claims where id = p_claim_id;
+  if not found then raise exception 'This handover is unavailable.'; end if;
+  select * into p from public.posts where id = c.post_id;
+  recipient := case when p.type = 'lost' then c.poster_id else c.requester_id end;
+  if c.status <> 'accepted' or p.status <> 'active' or auth.uid() <> recipient then raise exception 'This handover is unavailable.'; end if;
+  select * into h from private.handover_codes where claim_id = c.id;
+  select max(i.issued_at) + interval '15 minutes' into next_issue from private.handover_issuance i where i.claim_id = c.id;
+  -- Older active codes are included even if their issuance history predates this migration.
+  next_issue := greatest(next_issue, h.expires_at + interval '5 minutes');
+  return query select h.expires_at, next_issue, h.verified_at is not null, t;
+end; $$;
+
+create or replace function public.generate_handover_code(p_claim_id uuid)
+returns table (code text, token text, expires_at timestamptz)
+language plpgsql security definer set search_path = '' as $$
+declare c public.post_claims%rowtype; p public.posts%rowtype; h private.handover_codes%rowtype; post_uuid uuid; recipient uuid; secret text; random_code text; random_token text; expiry timestamptz; next_issue timestamptz; t timestamptz := clock_timestamp();
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('handover-issue:' || auth.uid()::text, 0));
+  select post_id into post_uuid from public.post_claims where id = p_claim_id;
+  if post_uuid is null then raise exception 'Request not found.'; end if;
+  select * into p from public.posts where id = post_uuid for update;
+  select * into c from public.post_claims where id = p_claim_id for update;
+  if not found then raise exception 'This handover is unavailable.'; end if;
+  recipient := case when p.type = 'lost' then c.poster_id else c.requester_id end;
+  if c.status <> 'accepted' or p.status <> 'active' or auth.uid() <> recipient then raise exception 'This handover is unavailable.'; end if;
+  if c.poster_confirmed_at is not null or c.requester_confirmed_at is not null then raise exception 'The handover has already been verified.'; end if;
+  select * into h from private.handover_codes where claim_id = c.id for update;
+  select max(i.issued_at) + interval '15 minutes' into next_issue from private.handover_issuance i where i.claim_id = c.id;
+  next_issue := greatest(next_issue, h.expires_at + interval '5 minutes');
+  if next_issue > t then raise exception 'HANDOVER_CODE_WAIT'; end if;
+  delete from private.handover_issuance where actor_id = auth.uid() and issued_at < t - interval '1 hour';
+  if exists (select 1 from private.handover_issuance where actor_id = auth.uid() and issued_at > t - interval '30 seconds') or
+    (select count(*) from private.handover_issuance where actor_id = auth.uid()) >= 5 then raise exception 'Please wait before generating another handover code.'; end if;
+  secret := gen_random_uuid()::text || gen_random_uuid()::text;
+  random_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  random_code := lpad(((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))::bit(32)::bigint % 1000000)::text), 6, '0');
+  expiry := t + interval '10 minutes';
+  insert into private.handover_codes(claim_id, recipient_id, salt, code_hash, token_hash, created_at, expires_at, verified_at)
+    values (c.id, recipient, secret, extensions.digest(secret || random_code, 'sha256'), extensions.digest(secret || random_token, 'sha256'), t, expiry, null)
+    on conflict (claim_id) do update set recipient_id = excluded.recipient_id, salt = excluded.salt, code_hash = excluded.code_hash, token_hash = excluded.token_hash, created_at = excluded.created_at, expires_at = excluded.expires_at, verified_at = null;
+  insert into private.handover_issuance(actor_id, claim_id, issued_at) values (auth.uid(), c.id, t);
+  return query select random_code, random_token, expiry;
+end; $$;
+
+revoke all on function public.get_handover_code_status(uuid) from public, anon, authenticated;
+grant execute on function public.get_handover_code_status(uuid) to authenticated;
+commit;
+-- END MIGRATION 20261213000000_handover_code_lifetime.sql
+
+-- BEGIN MIGRATION 20261214000000_report_foundation.sql
+begin;
+
+alter table public.chat_reports add column category text not null default 'unspecified'
+  check (category in ('unspecified', 'fraud', 'harassment', 'inappropriate', 'spam', 'other'));
+alter table public.chat_reports add column review_status text not null default 'submitted'
+  check (review_status in ('submitted', 'in_review', 'resolved'));
+
+-- Reserved for a future trusted moderation service. No app client can write replies.
+create table private.chat_report_replies (
+  id uuid primary key default gen_random_uuid(),
+  report_id uuid not null references public.chat_reports(id) on delete cascade,
+  author_id uuid not null references auth.users(id),
+  message text not null check (char_length(trim(message)) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index chat_report_replies_report_time on private.chat_report_replies(report_id, created_at desc, id desc);
+revoke all on private.chat_report_replies from public, anon, authenticated;
+
+-- Reuse the existing participant and self-report checks, then classify atomically.
+create function public.report_claim_content_categorized(p_claim_id uuid, p_message_id uuid, p_reason text, p_category text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare report_id uuid;
+begin
+  if p_category is null or p_category not in ('fraud', 'harassment', 'inappropriate', 'spam', 'other') then raise exception 'Choose a report category.'; end if;
+  report_id := public.report_claim_content(p_claim_id, p_message_id, p_reason);
+  update public.chat_reports set category = p_category where id = report_id;
+  return report_id;
+end; $$;
+
+-- Reporters may view only their own reports and any eventual trusted reply.
+create function public.list_my_chat_reports(p_offset integer default 0)
+returns table(id uuid, content_kind text, category text, reason text, review_status text, created_at timestamptz, reply text, replied_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  if p_offset is null or p_offset < 0 or p_offset > 100000 then raise exception 'Invalid report offset.'; end if;
+  return query select r.id, r.content_kind, r.category, r.reason, r.review_status, r.created_at, response.message, response.created_at
+    from public.chat_reports r
+    left join lateral (select x.message, x.created_at from private.chat_report_replies x where x.report_id = r.id order by x.created_at desc, x.id desc limit 1) response on true
+    where r.reporter_id = auth.uid()
+    order by r.created_at desc, r.id desc limit 30 offset p_offset;
+end; $$;
+
+revoke all on function public.report_claim_content_categorized(uuid,uuid,text,text), public.list_my_chat_reports(integer) from public, anon, authenticated;
+grant execute on function public.report_claim_content_categorized(uuid,uuid,text,text), public.list_my_chat_reports(integer) to authenticated;
+commit;
+-- END MIGRATION 20261214000000_report_foundation.sql

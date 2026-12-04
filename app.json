@@ -22,6 +22,7 @@
     },
     "plugins": [
       "expo-notifications",
+      "expo-secure-store",
       "expo-router",
       "expo-font",
       [

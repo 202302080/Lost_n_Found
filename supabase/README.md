@@ -36,6 +36,8 @@ Before running it, disable the **Before User Created** Auth hook in the dashboar
 
 To rebuild afterward, run `schema.sql` once the app tables and functions have been removed. It preserves existing `avatars` and `post-images` buckets and their files, and stops if their settings differ from the required private configuration. Deleting buckets or files is separate and permanently removes images. Rebuilding does not automatically recreate profiles for Auth users that already exist; plan to backfill profiles or separately remove and recreate test accounts. Re-enable the Auth hook after reinstalling the schema. If migrations were applied through the CLI, reconcile their history before attempting to apply them again.
 
+For local validation, run `npm run validate:schema`. It uses isolated in-memory PostgreSQL with minimal Auth and Storage stubs; it never connects to a Supabase project. It compares the fresh schema with the ordered migrations, tests key request and handover permissions and behavior, and runs teardown and rebuild. Add each new migration to the end of `schema.sql` in a `-- BEGIN MIGRATION filename` / `-- END MIGRATION filename` block, and add teardown for new app-owned objects. The local checks do not replace testing Auth, Storage, Realtime, or the full flow on a Supabase test project.
+
 ## Post features
 
 The post-features migration adds active/returned status, optional coordinates, and a private post reports table. Reports can be submitted by verified users about other users' posts; they are not readable from the client. Project administrators can review them in the Supabase dashboard; there is no moderation interface yet. Location pins are optional and visible to verified users who can view the post. Maps require an internet connection and use OpenStreetMap; review the tile provider's usage policy before production. On web, pin selection currently requires entering coordinates.
@@ -85,7 +87,7 @@ Apply `migrations/20261207000000_account_sessions.sql` to enable the Active sess
 
 ## Message limits and live updates
 
-Apply `migrations/20261208000000_message_rate_realtime.sql` after the earlier migrations. See [MESSAGE_RATE_LIMITS.md](../MESSAGE_RATE_LIMITS.md) for limits, Realtime setup, and verification.
+Apply `migrations/20261208000000_message_rate_realtime.sql` after the earlier migrations. See [MESSAGE_RATE_LIMITS.md](../docs/agent-notes/MESSAGE_RATE_LIMITS.md) for limits, Realtime setup, and verification.
 
 ## Cancelled request reopening
 
@@ -104,3 +106,11 @@ Before release, test on Android and iOS with separate verified poster, requester
 ## Contact details on accepted requests
 
 Apply `migrations/20261211000000_accepted_request_contact.sql` after the secure-handover migration. It allows the verified requester to read the poster's phone number and Messenger account only while their request is accepted, the post is active, and neither participant has blocked the other. It does not reveal the requester's contact information. Pending, declined, cancelled, completed, unrelated, and blocked users receive no contact details. Test each case with separate accounts before release, including cancellation and reopening. Once disclosed, information cannot be retracted from someone who already saved it.
+
+Apply `migrations/20261212000000_requester_contact.sql` after that migration before releasing the updated response form. New requests collect the requester's phone and Messenger account in the same transaction as the request; older pending or accepted requests can add them from request details. The poster can read those details only while the request is accepted, the post is active, and neither participant has blocked the other. The private data is not included in claim rows or Realtime events. Test both participants, an unrelated account, blocked accounts, cancellation and reopening, invalid phone numbers, and older requests without contact details. Existing app versions can still create requests without requester details, so those may need the requester to add them later.
+
+Apply `migrations/20261213000000_handover_code_lifetime.sql` after the requester-contact migration. A handover code remains usable for ten minutes and the recipient must wait five minutes after its expiry before generating another for that request. This cooldown survives cancellation and reopening; the existing account-level issuance and verification limits still apply. The server stores only salted hashes. The recipient's device stores the active code and QR token in secure device storage (on the web, only in the current browser tab's session) so the code can be reopened. The server never returns the secret again; if it is lost or a different device is used, the recipient must wait for the cooldown. Codes issued before this app update cannot be recovered from the server. Validate expiry, reopen, cooldown, different-device, cancellation, verification and retry behavior on real devices and a Supabase test project.
+
+## Response and message report foundation
+
+Apply `migrations/20261214000000_report_foundation.sql` after the earlier migrations before releasing categorized reporting and My reports. It stores a category and review status, provides reporter-only history, and reserves a private replies table for a future trusted moderation service. It does not implement reviewer roles, an admin interface, notifications, or moderation operations. See [REPORT_MODERATION_HANDOFF.md](../docs/agent-notes/REPORT_MODERATION_HANDOFF.md) for security requirements, retention limitations and the work remaining.

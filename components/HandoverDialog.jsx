@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Modal, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { CameraView, useCameraPermissions } from 'expo-camera'
-import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { Ionicons } from '@expo/vector-icons'
 import Svg, { Path, Rect } from 'react-native-svg'
 import qrcode from 'qrcode-generator'
 import { C, ui } from './AppUI'
 import { errorMessage } from '../lib/errors'
-import { footerBottomPadding } from '../lib/safeArea'
 import { supabase } from '../lib/supabase'
-import { useKeyboardOcclusion } from '../hooks/useKeyboardOcclusion'
+import { useUser } from '../hooks/useUser'
+import { clearHandoverCode, readHandoverCode, writeHandoverCode } from '../lib/handoverCodeStorage'
+import MapSheet from './MapSheet'
 
 function QRCode({ value }) {
   const qr = useMemo(() => { const next = qrcode(0, 'M'); next.addData(value); next.make(); return next }, [value])
@@ -20,20 +20,66 @@ function QRCode({ value }) {
   return <Svg width={220} height={220} viewBox={`0 0 ${count + 8} ${count + 8}`} accessible accessibilityLabel="Handover QR code"><Rect width={count + 8} height={count + 8} fill="white" /><Path d={path} fill="black" /></Svg>
 }
 
-export default function HandoverDialog({ visible, recipient, claimId, onClose, onVerified }) {
-  const insets = useSafeAreaInsets()
-  const { keyboardOpen } = useKeyboardOcclusion()
-  const [footerHeight, setFooterHeight] = useState(0)
+export default function HandoverDialog({ visible, recipient, claimId, active, onClose, onVerified }) {
+  const { user } = useUser()
   const [permission, requestPermission] = useCameraPermissions()
   const [generated, setGenerated] = useState(null)
+  const [status, setStatus] = useState(null)
+  const [statusLoading, setStatusLoading] = useState(false)
+  const [clockOffset, setClockOffset] = useState(0)
+  const [storageNotice, setStorageNotice] = useState('')
   const [code, setCode] = useState('')
   const [scanner, setScanner] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [now, setNow] = useState(Date.now())
   const inFlight = useRef(false)
-  useEffect(() => { if (!visible) { setGenerated(null); setCode(''); setScanner(false); setError(''); return } const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [visible])
-  const expired = generated && new Date(generated.expires_at).getTime() <= now
+  const memoryCode = useRef(null)
+  const memoryKey = useRef(null)
+  const statusRequest = useRef(0)
+  async function refreshStatus(fallbackCode = null) {
+    if (!user?.id || !claimId) return
+    const revision = ++statusRequest.current
+    setStatusLoading(true); setStatus(null); setError('')
+    try {
+      const { data, error: err } = await supabase.rpc('get_handover_code_status', { p_claim_id: claimId }).maybeSingle()
+      if (err || !data) throw err || new Error('Status unavailable')
+      const key = `${user.id}.${claimId}`
+      let cached = fallbackCode || (memoryKey.current === key ? memoryCode.current : null)
+      if (!cached) { try { cached = await readHandoverCode(user.id, claimId) } catch (_) {} }
+      if (revision !== statusRequest.current) return
+      const current = new Date(data.server_time).getTime()
+      const expiry = new Date(data.expires_at).getTime()
+      const matches = cached && /^\d{6}$/.test(cached.code) && /^[0-9a-f]{64}$/.test(cached.token) && expiry === new Date(cached.expires_at).getTime() && expiry > current && !data.verified
+      if (!matches) { cached = null; memoryCode.current = null; memoryKey.current = null; clearHandoverCode(user.id, claimId).catch(() => {}) }
+      else { memoryCode.current = cached; memoryKey.current = key }
+      setClockOffset(current - Date.now()); setNow(Date.now()); setStatus(data); setGenerated(matches ? cached : null)
+    } catch (err) { if (revision === statusRequest.current) { setGenerated(null); setError(errorMessage(err, 'Could not check the handover code. Please try again.')) } }
+    finally { if (revision === statusRequest.current) setStatusLoading(false) }
+  }
+  useEffect(() => {
+    if (!visible) { statusRequest.current++; setCode(''); setScanner(false); setError(''); return }
+    setNow(Date.now())
+    if (recipient) refreshStatus()
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [visible, recipient, claimId, user?.id])
+  useEffect(() => {
+    if (active !== false || !user?.id || !claimId) return
+    memoryCode.current = null; memoryKey.current = null; setGenerated(null); setStatus(null); clearHandoverCode(user.id, claimId).catch(() => {})
+  }, [active, user?.id, claimId])
+  useEffect(() => {
+    if (!generated || !user?.id || !claimId) return
+    const delay = Math.max(0, new Date(generated.expires_at).getTime() - (Date.now() + clockOffset))
+    const timer = setTimeout(() => { memoryCode.current = null; memoryKey.current = null; setGenerated(null); clearHandoverCode(user.id, claimId).catch(() => {}) }, delay)
+    return () => clearTimeout(timer)
+  }, [generated, user?.id, claimId, clockOffset])
+  const serverNow = now + clockOffset
+  const expiryTime = status?.expires_at ? new Date(status.expires_at).getTime() : 0
+  const availableTime = status?.next_available_at ? new Date(status.next_available_at).getTime() : 0
+  const activeCode = !!expiryTime && expiryTime > serverNow && !status?.verified
+  const waiting = availableTime > serverNow
+  const remaining = time => { const seconds = Math.max(0, Math.ceil((time - serverNow) / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` }
   async function generate() {
     if (inFlight.current) return
     inFlight.current = true; setBusy(true); setError('')
@@ -41,8 +87,13 @@ export default function HandoverDialog({ visible, recipient, claimId, onClose, o
       const { data, error: err } = await supabase.rpc('generate_handover_code', { p_claim_id: claimId })
       if (err) throw err
       if (!data?.[0]?.code || !data[0].token) throw new Error('Missing code')
-      setNow(Date.now()); setGenerated(data[0])
-    } catch (err) { setError(errorMessage(err, 'Could not generate a handover code. Please try again.')) }
+      memoryCode.current = data[0]; memoryKey.current = `${user.id}.${claimId}`; setStorageNotice('')
+      try { await writeHandoverCode(user.id, claimId, data[0]) } catch (_) { setStorageNotice('This device could not save the code securely. Keep this screen open until the handover is complete.') }
+      await refreshStatus(data[0])
+    } catch (err) {
+      if (err?.message === 'HANDOVER_CODE_WAIT') await refreshStatus()
+      else setError(errorMessage(err, 'Could not generate a handover code. Please try again.'))
+    }
     finally { inFlight.current = false; setBusy(false) }
   }
   async function verify(value, qr = false) {
@@ -70,13 +121,13 @@ export default function HandoverDialog({ visible, recipient, claimId, onClose, o
     setScanner(true)
   }
   const close = () => { if (!inFlight.current) onClose() }
-  return <Modal visible={visible} animationType="slide" onRequestClose={close}>
-    <KeyboardAvoidingView style={[ui.page, { paddingTop: insets.top }]} behavior="padding" automaticOffset>
-      <KeyboardAwareScrollView bottomOffset={footerHeight + 16} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingBottom: 24 }]}>
-        <View style={[ui.row, { marginTop: 12, marginBottom: 22, gap: 8 }]}><TouchableOpacity onPress={close} disabled={busy} accessibilityRole="button" accessibilityLabel="Back" style={{ width: 44, height: 48, marginLeft: -10, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text accessibilityRole="header" style={[ui.title, { fontSize: 24, flex: 1 }]}>{recipient ? 'Receive item' : 'Hand over item'}</Text></View>
+  const footer = scanner ? <TouchableOpacity style={ui.outline} onPress={() => setScanner(false)} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Enter code instead</Text></TouchableOpacity> : recipient && error && !status ? <TouchableOpacity style={ui.outline} onPress={() => refreshStatus()} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Retry</Text></TouchableOpacity> : recipient && activeCode ? <TouchableOpacity style={ui.outline} onPress={close} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Close</Text></TouchableOpacity> : <TouchableOpacity style={[ui.button, (busy || statusLoading || (recipient && waiting)) && { opacity: 0.55 }]} onPress={recipient ? generate : () => verify(code)} disabled={busy || statusLoading || (recipient && waiting)} accessibilityRole="button"><Text style={ui.buttonText}>{busy || statusLoading ? 'Please wait...' : recipient ? (waiting ? `New code in ${remaining(availableTime)}` : 'Generate handover code') : 'Confirm handover'}</Text></TouchableOpacity>
+  return <MapSheet visible={visible} onClose={close} title={scanner ? 'Scan handover code' : recipient ? 'Receive item' : 'Hand over item'} keyboardAware dismissDisabled={busy} footer={footer}>
+      {scanner ? <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: 12 }}><CameraView style={{ flex: 1, borderRadius: 14, overflow: 'hidden' }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={result => verify(result.data, true)} /><Text style={[ui.muted, { textAlign: 'center', paddingTop: 12 }]}>Point your camera at the recipient's QR code.</Text></View> : <KeyboardAwareScrollView style={{ flex: 1 }} bottomOffset={64} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
         {recipient ? <>
           <Text style={[ui.muted, { lineHeight: 21 }]}>Only show the code after you have received and checked the item. The other person can scan it or enter the six digits.</Text>
-          {generated && !expired ? <View style={{ alignItems: 'center', marginVertical: 24 }}><View style={{ backgroundColor: 'white', padding: 8, borderRadius: 12 }}><QRCode value={`foundit-handover-v1:${claimId}:${generated.token}`} /></View><Text accessibilityLabel={`Handover code ${generated.code.split('').join(' ')}`} style={{ color: C.text, fontWeight: '800', fontSize: 30, letterSpacing: 6, marginTop: 18 }}>{generated.code}</Text><Text style={[ui.muted, { marginTop: 8 }]}>Expires in {Math.max(0, Math.ceil((new Date(generated.expires_at).getTime() - now) / 60_000))} min</Text></View> : <View style={{ alignItems: 'center', paddingVertical: 34 }}><Ionicons name="qr-code-outline" size={64} color={C.green} /><Text style={[ui.muted, { marginTop: 12 }]}>{expired ? 'This code expired.' : 'Your code will appear here.'}</Text></View>}
+          {statusLoading ? <Text style={[ui.muted, { marginVertical: 32, textAlign: 'center' }]}>Checking your code...</Text> : generated && activeCode ? <View style={{ alignItems: 'center', marginVertical: 24 }}><View style={{ backgroundColor: 'white', padding: 8, borderRadius: 12 }}><QRCode value={`foundit-handover-v1:${claimId}:${generated.token}`} /></View><Text accessibilityLabel={`Handover code ${generated.code.split('').join(' ')}`} style={{ color: C.text, fontWeight: '800', fontSize: 30, letterSpacing: 6, marginTop: 18 }}>{generated.code}</Text><Text style={[ui.muted, { marginTop: 8 }]}>Expires in {remaining(expiryTime)}</Text></View> : <View style={{ alignItems: 'center', paddingVertical: 34 }}><Ionicons name="qr-code-outline" size={64} color={C.green} /><Text style={[ui.muted, { marginTop: 12, textAlign: 'center', lineHeight: 20 }]}>{!status ? 'Your code is unavailable.' : activeCode ? `If you still have the code, reopen it on the device where it was created. Otherwise, you can request a new one in ${remaining(availableTime)}.` : waiting ? `The code expired. You can generate another in ${remaining(availableTime)}.` : 'Your code will appear here.'}</Text></View>}
+          {!!storageNotice && <Text style={[ui.muted, { lineHeight: 20 }]}>{storageNotice}</Text>}
         </> : <>
           <Text style={[ui.muted, { lineHeight: 21, marginBottom: 18 }]}>Only continue after you have handed over the item. Scan the recipient’s QR code or enter their six-digit code.</Text>
           <TouchableOpacity style={ui.button} onPress={openScanner} disabled={busy} accessibilityRole="button"><Text style={ui.buttonText}>Scan QR code</Text></TouchableOpacity>
@@ -84,9 +135,6 @@ export default function HandoverDialog({ visible, recipient, claimId, onClose, o
         </>}
         {!!error && <Text style={[ui.error, { marginTop: 14 }]} accessibilityLiveRegion="polite">{error}</Text>}
         <Text style={[ui.muted, { marginTop: 20, lineHeight: 20 }]}>The recipient must also confirm after the code is verified. Never share the code before receiving the item.</Text>
-      </KeyboardAwareScrollView>
-      <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}><TouchableOpacity style={[ui.button, { width: '100%', maxWidth: 588, alignSelf: 'center' }]} onPress={recipient ? generate : () => verify(code)} disabled={busy} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Please wait...' : recipient ? (generated ? 'Generate a new code' : 'Generate handover code') : 'Confirm handover'}</Text></TouchableOpacity></View>
-      <Modal visible={scanner} animationType="slide" onRequestClose={() => setScanner(false)}><View style={{ flex: 1, backgroundColor: '#111', paddingTop: insets.top }}><View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 56 }}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => setScanner(false)} style={{ width: 44, height: 44, justifyContent: 'center' }}><Ionicons name="chevron-back" size={24} color="white" /></TouchableOpacity><Text style={{ color: 'white', fontSize: 20, fontWeight: '700' }}>Scan handover code</Text></View><CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={result => verify(result.data, true)} /><Text style={{ color: 'white', textAlign: 'center', padding: 18, paddingBottom: Math.max(insets.bottom, 18) }}>Point your camera at the recipient’s QR code.</Text></View></Modal>
-    </KeyboardAvoidingView>
-  </Modal>
+      </KeyboardAwareScrollView>}
+  </MapSheet>
 }
