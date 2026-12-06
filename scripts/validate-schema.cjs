@@ -76,7 +76,7 @@ async function exercise(db) {
   await actor(db, outsider)
   assert.equal((await db.query('select * from public.get_request_counterparty_contact($1)', [claim])).rows.length, 0, 'unrelated account must not see contact')
   assert.equal((await db.query('select * from public.list_my_chat_reports(0)')).rows.length, 0, 'unrelated account must not see reports')
-  await assert.rejects(db.query(`select * from public.generate_handover_code($1)`, [claim]), /unavailable/)
+  await assert.rejects(db.query(`select * from public.generate_handover_code($1)`, [claim]), /not found|unavailable/i)
   await admin(db)
   await db.query(`insert into private.chat_report_replies(report_id,author_id,message) values ($1,$2,'Thank you for the report')`, [report, outsider])
   await actor(db, poster)

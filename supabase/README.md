@@ -40,7 +40,7 @@ For local validation, run `npm run validate:schema`. It uses isolated in-memory 
 
 ## Post features
 
-The post-features migration adds active/returned status, optional coordinates, and a private post reports table. Reports can be submitted by verified users about other users' posts; they are not readable from the client. Project administrators can review them in the Supabase dashboard; there is no moderation interface yet. Location pins are optional and visible to verified users who can view the post. Maps require an internet connection and use OpenStreetMap; review the tile provider's usage policy before production. On web, pin selection currently requires entering coordinates.
+The post-features migration adds active/returned status, optional coordinates, and a private post reports table. Reports can be submitted by verified users about other users' posts; they are not readable from the client. Reporters can follow them in Profile → My reports, and administrators review them in the in-app moderation queue. See [Administrator moderation](#administrator-moderation). Location pins are optional and visible to verified users who can view the post. Maps require an internet connection and use OpenStreetMap; review the tile provider's usage policy before production. On web, pin selection currently requires entering coordinates.
 
 ## Requests and handovers
 
@@ -66,7 +66,7 @@ For an existing project, apply `migrations/20261204000000_private_claim_messages
 
 Apply `migrations/20261205000000_chat_safety.sql` after the private-messages migration before using the updated client. It masks words from a limited English and Filipino list in new chat messages and initial responses before storage. Existing messages are not changed. Word filters are incomplete and can make mistakes; review the list with the community.
 
-A block prevents either participant from sending new messages or making new requests to the other. Existing conversation and handover actions remain available. Only the blocker can view or remove their own blocks. Reports record the selected message or initial response and the reason; Supabase project administrators can review `chat_reports` in the dashboard. There is no separate moderator interface, notification, or automated review. Reports are removed when the associated request is deleted; agree on an appropriate review and retention policy before deployment. Test with separate verified participant and unrelated accounts before release.
+A block prevents either participant from sending new messages or making new requests to the other. Existing conversation and handover actions remain available. Only the blocker can view or remove their own blocks. Reports record the selected message or initial response and the reason; administrators review them in the in-app moderation queue, and reporters receive in-app status and reply notifications. Reports are removed when the associated request is deleted; agree on an appropriate review and retention policy before deployment. Test with separate verified participant and unrelated accounts before release.
 
 
 ## Notifications
@@ -113,6 +113,35 @@ Apply `migrations/20261213000000_handover_code_lifetime.sql` after the requester
 
 ## Response and message report foundation
 
-Apply `migrations/20261214000000_report_foundation.sql` after the earlier migrations before releasing categorized reporting and My reports. It stores a category and review status, provides reporter-only history, and reserves a private replies table for a future trusted moderation service. It does not implement reviewer roles, an admin interface, notifications, or moderation operations. See [REPORT_MODERATION_HANDOFF.md](../docs/agent-notes/REPORT_MODERATION_HANDOFF.md) for security requirements, retention limitations and the work remaining.
+Apply `migrations/20261214000000_report_foundation.sql` after the earlier migrations before releasing categorized reporting and My reports. It stores a category and review status, provides reporter-only history, and reserved a private replies table for a trusted moderation service. The later admin foundation migration builds on it. See [REPORT_MODERATION_HANDOFF.md](../docs/agent-notes/REPORT_MODERATION_HANDOFF.md) for retention limitations and the work remaining.
 
-Apply `migrations/20261215000000_safety_and_appeals.sql` after the report foundation before releasing the updated safety UI. Blocking either participant prevents acceptance and handover-code status, generation, verification and completion; cancellation and a private review request remain available. A block invalidates an unverified handover code. The migration also limits each account to five new posts per rolling 24 hours, ten requests per rolling hour and 30 per rolling day, ten reports per rolling day across post and message reports, and five handover review requests per rolling day. It rejects repeat reports of the same message or initial response by the same reporter. These initial limits require real-world review and do not replace an emergency channel. Events are cleaned when the same account next uses the action; a scheduled cleanup for inactive accounts remains to be designed. Direct app access to unguarded handover functions is revoked. Review requests are stored but no moderation queue or staff notification exists yet. Verify Supabase Auth's hosted sign-up and recovery limits separately; they are not set by this migration.
+Apply `migrations/20261215000000_safety_and_appeals.sql` after the report foundation before releasing the updated safety UI. Blocking either participant prevents acceptance and handover-code status, generation, verification and completion; cancellation and a private review request remain available. A block invalidates an unverified handover code. The migration also limits each account to five new posts per rolling 24 hours, ten requests per rolling hour and 30 per rolling day, ten reports per rolling day across post and message reports, and five handover review requests per rolling day. It rejects repeat reports of the same message or initial response by the same reporter. These initial limits require real-world review and do not replace an emergency channel. Events are cleaned when the same account next uses the action; a scheduled cleanup for inactive accounts remains to be designed. Direct app access to unguarded handover functions is revoked. Review requests now enter the administrator moderation queue. Verify Supabase Auth's hosted sign-up and recovery limits separately; they are not set by this migration.
+
+## Administrator moderation
+
+Apply `migrations/20261216000000_admin_foundation.sql` after the safety migration before releasing the moderation screens. It adds two actor types only: regular users and administrators. Administrator access is read from `private.admin_users` by `private.is_admin()`, which also requires a confirmed `@cvsu.edu.ph` email and a non-suspended account. There is no moderator role and no in-app role management. Administrative tables have no client grants; the app uses RPCs, and every RPC checks the role again.
+
+Seed or revoke an administrator in the SQL Editor. Replace the email first. Granting requires the account to have signed up already.
+
+```sql
+-- Grant administrator access to an existing confirmed CVSU account.
+insert into private.admin_users (user_id, granted_by)
+select id, null
+from auth.users
+where lower(email) = lower('admin@cvsu.edu.ph')
+on conflict (user_id) do update
+set revoked_at = null, revoked_by = null, granted_at = now();
+
+-- Revoke administrator access without deleting the account.
+update private.admin_users
+set revoked_at = now(), revoked_by = null
+where user_id = (select id from auth.users where lower(email) = lower('admin@cvsu.edu.ph'));
+```
+
+The account must reopen the app or sign in again for the Profile entry to appear or disappear. Even a stale entry cannot perform administrative actions after revocation, because the RPCs re-check the role.
+
+The queue combines post reports, response/message reports and handover review requests. Administrators can filter by status and source, move a case through `submitted`, `in_review` and `resolved`, set priority and outcome, add internal notes, reply to the reporter, inspect contact details, hide or restore reported content, restrict the reported account, and review related cases and an audit log. Case updates use a version check, so a stale screen receives `CASE_CONFLICT` instead of overwriting another administrator's work.
+
+Hiding a reported post or message removes it from normal reads; its owner and existing request participants can still see a hidden post. A hidden initial response is replaced with `[Content hidden by an administrator]`. The original is copied to `private.moderation_evidence` first and can be restored. Account restrictions are `warning` (recorded only), `limited` (no new requests, messages, reports or review requests) and `suspended` (no normal reads and no writes). Restrictions and contact-detail access are audited. Internal notes and audits are never exposed to reporters.
+
+Existing post, request or profile deletions can still delete related case rows through cascades. Decide retention, staffing, escalation and appeal policies before treating the queue as a production moderation service. See [ADMIN_MODERATION.md](../docs/agent-notes/ADMIN_MODERATION.md) for the full behavior and verification steps. `npm run test:admin` checks the main paths against an isolated local database; it does not replace testing with real Supabase Auth, Storage, Realtime and multiple devices.

@@ -8,6 +8,7 @@ import { C, ui } from '../../../components/AppUI'
 import TermsModal from '../../../components/TermsModal'
 import { useNotifications } from '../../../contexts/NotificationsContext'
 import { useUser } from '../../../hooks/useUser'
+import { useIsAdmin } from '../../../hooks/useIsAdmin'
 import { errorMessage } from '../../../lib/errors'
 
 function Section({ title, children }) {
@@ -25,6 +26,7 @@ function AccountRow({ icon, title, subtitle, onPress, last = false }) {
 export default function Profile() {
   const router = useRouter()
   const { user, logout } = useUser()
+  const { isAdmin } = useIsAdmin()
   const { pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications } = useNotifications()
   const [dialog, setDialog] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [showTerms, setShowTerms] = useState(false); const [policyDocument, setPolicyDocument] = useState('terms')
   const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'CVSU user'
@@ -46,11 +48,12 @@ export default function Profile() {
         <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: 3 }}><Text style={{ color: C.green, fontWeight: '700' }}>Edit profile</Text></TouchableOpacity>
       </View>
       <Section title="Your activity"><AccountRow icon="file-document-multiple-outline" title="My posts" subtitle="View your posts and archive" onPress={() => router.push('/(dashboard)/my-posts')} last /></Section>
+      {isAdmin && <Section title="Administration"><AccountRow icon="shield-check-outline" title="Moderation" subtitle="Review reports and handover review requests" onPress={() => router.push('/(dashboard)/admin')} last /></Section>}
       <Section title="Account & security">
         <AccountRow icon="lock-outline" title="Change password" onPress={() => router.push('/(dashboard)/change-password')} />
         <AccountRow icon="devices" title="Active sessions" subtitle="Manage signed-in devices" onPress={() => router.push('/(dashboard)/sessions')} />
         <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} />
-        <AccountRow icon="flag-outline" title="My reports" subtitle="View response and message reports" onPress={() => router.push('/(dashboard)/my-reports')} last />
+        <AccountRow icon="flag-outline" title="My reports" subtitle="View reports and administrator replies" onPress={() => router.push('/(dashboard)/my-reports')} last />
       </Section>
       <Section title="Preferences"><AccountRow icon="bell-outline" title="Phone notifications" subtitle={pushLabel} onPress={() => openDialog('notifications')} last /></Section>
       <Section title="Help & information">

@@ -15,6 +15,83 @@ drop policy if exists images_insert_own on storage.objects;
 drop policy if exists images_update_own on storage.objects;
 drop policy if exists images_delete_own on storage.objects;
 
+-- Remove the policies that reference the admin helpers before removing them.
+do $$ begin
+  if to_regclass('public.posts') is not null then
+    execute 'drop policy if exists posts_read on public.posts';
+    execute 'drop policy if exists posts_create_own on public.posts';
+    execute 'drop policy if exists posts_update_own on public.posts';
+    execute 'drop policy if exists posts_delete_own on public.posts';
+  end if;
+  if to_regclass('public.profiles') is not null then
+    execute 'drop policy if exists profiles_read on public.profiles';
+    execute 'drop policy if exists profiles_update_own on public.profiles';
+  end if;
+  if to_regclass('public.post_claims') is not null then execute 'drop policy if exists claims_read_participants on public.post_claims'; end if;
+  if to_regclass('public.claim_messages') is not null then execute 'drop policy if exists claim_messages_read_participants on public.claim_messages'; end if;
+  if to_regclass('public.notifications') is not null then
+    execute 'drop policy if exists notifications_read_own on public.notifications';
+    execute 'drop policy if exists notifications_update_own on public.notifications';
+  end if;
+  if to_regclass('public.post_reports') is not null then execute 'drop policy if exists reports_create on public.post_reports'; end if;
+end $$;
+
+-- Remove moderation triggers before the functions they call.
+do $$ begin
+  if to_regclass('public.post_reports') is not null then execute 'drop trigger if exists create_case_for_post_report on public.post_reports'; end if;
+  if to_regclass('public.chat_reports') is not null then
+    execute 'drop trigger if exists create_case_for_chat_report on public.chat_reports';
+    execute 'drop trigger if exists sync_case_from_chat_report on public.chat_reports';
+  end if;
+  if to_regclass('private.handover_appeals') is not null then
+    execute 'drop trigger if exists create_case_for_handover_appeal on private.handover_appeals';
+    execute 'drop trigger if exists sync_case_from_handover_appeal on private.handover_appeals';
+  end if;
+  if to_regclass('private.chat_report_replies') is not null then execute 'drop trigger if exists sync_legacy_chat_report_reply on private.chat_report_replies'; end if;
+  if to_regclass('private.moderation_cases') is not null then
+    execute 'drop trigger if exists sync_moderation_case_status on private.moderation_cases';
+    execute 'drop trigger if exists notify_admin_new_case on private.moderation_cases';
+  end if;
+end $$;
+
+drop view if exists private.v_moderation_queue;
+
+drop function if exists public.admin_update_case(uuid,integer,text,text,text,text);
+drop function if exists public.admin_get_case_audit(uuid);
+drop function if exists public.admin_get_case_contact(uuid);
+drop function if exists public.admin_get_case(uuid);
+drop function if exists public.admin_list_user_restrictions(uuid);
+drop function if exists public.admin_list_cases(text,text,text,integer,integer);
+drop function if exists public.admin_add_note(uuid,text);
+drop function if exists public.admin_reply_reporter(uuid,text);
+drop function if exists public.admin_hide_content(uuid,text);
+drop function if exists public.admin_restore_content(uuid,text);
+drop function if exists public.admin_restrict_account(uuid,text,text,timestamptz);
+drop function if exists public.admin_lift_restriction(uuid,text);
+drop function if exists public.list_my_reports(integer);
+drop function if exists public.get_my_admin_status();
+drop function if exists private.create_case_for_post_report();
+drop function if exists private.create_case_for_chat_report();
+drop function if exists private.create_case_for_handover_appeal();
+drop function if exists private.sync_moderation_case_status();
+drop function if exists private.sync_case_from_chat_report();
+drop function if exists private.sync_case_from_handover_appeal();
+drop function if exists private.sync_legacy_chat_report_reply();
+drop function if exists private.notify_admin_new_case();
+drop function if exists private.can_view_hidden_post(uuid);
+drop function if exists private.is_account_suspended();
+drop function if exists private.is_account_limited();
+drop function if exists private.account_restriction_level(uuid);
+drop function if exists private.is_admin();
+
+drop table if exists public.notifications;
+drop table if exists private.moderation_evidence;
+drop table if exists private.moderation_comments;
+drop table if exists private.admin_audit_log;
+drop table if exists private.moderation_cases;
+drop table if exists private.account_restrictions;
+drop table if exists private.admin_users;
+
 -- The post table must be removed first because it references profiles.
 -- No CASCADE: unexpected dependencies cause the transaction to fail safely.
 do $$ begin

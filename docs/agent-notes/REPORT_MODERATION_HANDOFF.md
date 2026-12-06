@@ -1,42 +1,49 @@
 # Report moderation handoff
 
-The app records reports of an initial request response or a private message. The reporter chooses a category and supplies a reason. Profile → My reports lists only that person's response and message reports, their status, and the latest moderator reply if one exists. Post reports are a separate existing flow and are not included in this list.
+The app records reports of a post, an initial request response or a private message, plus voluntary handover review requests. The reporter chooses a category and supplies a reason. Profile → My reports lists the caller's own reports and handover review requests, their status, and the latest administrator reply. All three sources now enter one administrator queue.
 
 ## What exists
 
-- `public.chat_reports` retains the selected content snapshot, the reporter and reported account, category, reason, status and creation time. Existing reports and older clients use `unspecified` as their category. Status starts as `submitted`; `in_review` and `resolved` are reserved for a future reviewer workflow.
+- `public.chat_reports` retains the selected content snapshot, the reporter and reported account, category, reason, status and creation time. Existing reports and older clients use `unspecified` as their category.
 - `public.report_claim_content_categorized` checks the category and calls the existing participant-only reporting function in the same transaction. Existing clients can continue using the original function.
-- `private.chat_report_replies` is a foundation for replies, with a report ID, author ID, message and timestamp. Authenticated and anonymous app users have no direct table privileges. `public.list_my_chat_reports` returns only the caller's own reports and the latest reply, in pages of 30; it does not expose reported content, other reports, reviewer identity or private contact details.
-- The submission acknowledgement confirms storage, not that someone has already reviewed or acted on the report. The My reports screen explains that review and reply tools are not set up yet.
+- `private.chat_report_replies` remains for compatibility. New reporter replies are stored in `private.moderation_comments` and only the latest reporter-visible reply is returned to its reporter.
+- `private.moderation_cases`, `private.moderation_comments`, `private.moderation_evidence`, `private.account_restrictions` and `private.admin_audit_log` implement the administrator workflow. See `ADMIN_MODERATION.md` for the role model, bootstrap SQL, actions and limits.
+- `public.list_my_reports` returns only the caller's own post reports, response/message reports and handover review requests, in pages of 30. `public.get_my_admin_status` is for showing the app entry point; all administrative RPCs check the database role again.
+- The submission acknowledgement confirms storage, not that the report is valid or that an administrator has already reviewed it. A reply or status change creates an in-app notification.
 
-## Work still needed
+## Role model
 
-1. Agree on who can be an administrator or moderator, how they are appointed and revoked, and what each role can do. Use a trusted authorization source; never trust a role supplied by an app client or editable profile metadata.
-2. Build a protected moderation interface and server-side operations for viewing reports, assigning work, updating status and creating replies. Verify the caller's role on every operation, validate input and use transactions. Do not give regular users direct write privileges to the reports or replies tables.
-3. Add an audit trail for reviewer actions and decide how to notify reporters about updates. No moderator notifications, assignments, response editor, delivery guarantee or automated review are implemented here.
-4. Decide retention and escalation policies. Existing `chat_reports` are deleted if their associated request or reporter is deleted, and replies cascade with their report. Change this deliberately if evidence must survive deletion, with appropriate privacy controls.
-5. Integrate post reports if desired; they currently use `post_reports` and are not part of this history or reply foundation.
-6. Test with separate reporter, reported user, unrelated user, moderator, administrator and unauthenticated accounts. Verify no user can read another person's report, impersonate a reviewer, set statuses, or insert replies; test deleted content, concurrent reviews and notification delivery.
+There are two actors: regular users and administrators. There is no moderator role, no case assignment and no in-app role management. Administrators are seeded through the SQL Editor into `private.admin_users`. `private.is_admin()` also requires a confirmed CVSU email and a non-suspended account. Administrative tables have no client grants; the app uses `security definer` RPCs.
 
-## Proposed moderation workflow
+Do not reintroduce a role stored in profiles, user metadata or the app client. Any future role expansion must keep the same server-side check on every operation.
 
-This section is a plan for the group, not functionality already available.
+## Implemented workflow
 
-- Bring post, initial-response and message reports into one reviewer queue, while retaining their different source and privacy rules. Show the reported material, category, reason, timestamps and only the context needed to assess the case.
-- Limit the queue and every moderation operation to authorized staff using server-enforced roles. Decide who can appoint or revoke moderators and which actions require an administrator. Reviewers must not get general access to unrelated conversations or contact details.
-- Let reviewers claim or assign a case, record private notes, move it through submitted, in review and resolved, and record an outcome. Protect against two reviewers making conflicting changes.
-- Provide a reporter-visible reply separately from internal notes. Notify the reporter when an appropriate update is published, without disclosing their report or identity to the reported user by default.
-- Define allowed actions and required evidence: no action, request more information, remove content, restrict or suspend access, or escalate to the designated campus contact. Define an urgent-threat process and who monitors it; do not present the app as an emergency service.
-- Record an audit trail including reviewer identity, action, time, reason and before/after status. Provide a process for corrections or appeals, without promising a result or response time the group cannot meet.
-- Agree on a retention and deletion policy before preserving additional evidence. Today deleting the request or reporter can delete a report and its replies; preservation must be deliberate, restricted, time-bounded and reviewed for privacy obligations.
-- Before launch, test role checks, report visibility, duplicate reports, unsafe or malicious replies, simultaneous reviewers, account restrictions, escalation, notifications, retention, deletion and appeals. Audit all paths using direct API calls as well as the app.
+- Post reports, response/message reports and handover review requests create cases in `private.moderation_cases`.
+- Administrators can filter the queue by status and source, move a case through `submitted`, `in_review` and `resolved`, set priority and outcome, and record an internal rationale.
+- Updates use an expected version. A stale screen receives `CASE_CONFLICT` and must reload instead of overwriting another administrator's work.
+- Internal notes stay administrator-only. Reporter-visible replies appear in My reports and create an in-app notification.
+- Administrators can view case contact details; this is audited. There is no general access to unrelated conversations.
+- Reported posts and messages can be hidden and restored. A hidden initial response is replaced with `[Content hidden by an administrator]`. The original is copied to `private.moderation_evidence` first.
+- Account restrictions are `warning`, `limited` and `suspended`. Restrictions can be lifted with a reason and are audited.
+- Legacy chat-report and handover-appeal statuses stay in step with the case.
+- The case screen shows related cases and a compact audit log.
+
+## Remaining operational work
+
+1. Agree on who may be an administrator, how appointments and revocations are reviewed, and how the shared queue is staffed. Appointment is SQL-only today, with no dual control or expiry.
+2. Decide retention and escalation policies. Deleting the associated post, request or profile can still cascade to case rows. Preservation of evidence must be deliberate, restricted, time-bounded and reviewed for privacy obligations.
+3. Add a real urgent-threat process and on-call monitoring. The app is not an emergency service and the queue does not guarantee a response time.
+4. Define how reporters are told about outcomes and how restrictions can be appealed. A reply is manual; there is no automated decision, guaranteed delivery or status explanation beyond the reply text.
+5. Test on a Supabase test project with separate reporter, reported user, unrelated user, administrator, suspended account and unauthenticated accounts. Verify role revocation while signed in, concurrent case edits, content hiding and restoration, restriction effects, notifications, Realtime and deletion cascades.
+6. Audit all paths using direct API calls as well as the app. Regular users must not read another person's report, impersonate an administrator, set statuses, insert notes or insert replies.
 
 ## Handover review requests and appeals
 
 The safety migration adds `private.handover_appeals`, `public.request_handover_review`, and `public.list_my_handover_reviews`. Either participant can voluntarily submit one open review request per handover; the app does not confirm that the other person filed a report. These requests are private to the submitter in the app and are rate limited. Both participants can independently submit their own account of events. A blocked handover cannot be verified or completed, but either participant can still cancel or request review. A safety restriction can be inferred from the handover becoming unavailable; do not describe blocking as completely undetectable.
 
-No reviewer queue, appeal decisions, moderator replies or staff notifications are implemented for these records. The future moderator tool should join both sides' voluntary submissions and relevant reports only for authorized reviewers, preserve the confidentiality of reports, avoid exposing either participant's explanation to the other by default, and give each person a fair chance to respond to an actual moderation action. Define appeal deadlines, evidence retention, conflicts of interest and escalation with the operator; do not promise automatic reversal or imply a block must be removed. These appeal records currently cascade when the claim or submitting profile is deleted, so decide evidence retention before production. The existing reports table and appeal table must not be treated as a complete moderation system until staffed and tested.
+Handover review requests now enter the administrator queue as their own source kind. The administrator can read the explanation and the related request context, but the app does not reveal either participant's explanation to the other by default. Define appeal deadlines, evidence retention, conflicts of interest and escalation with the operator; do not promise automatic reversal or imply a block must be removed. These records cascade when the claim or submitting profile is deleted, so decide evidence retention before production.
 
 ## Database and rollout
 
-Apply `supabase/migrations/20261214000000_report_foundation.sql` after the earlier migrations before releasing the updated client. The fresh-install schema and teardown script also include these objects. The migration does not create moderator accounts, grant moderator privileges, send notifications, or deploy any review tools. Test on a Supabase test project before production.
+Apply `supabase/migrations/20261214000000_report_foundation.sql`, `20261215000000_safety_and_appeals.sql` and `20261216000000_admin_foundation.sql` in order. The fresh-install schema and teardown script also include these objects. The admin migration creates the role table and functions but does not seed an administrator; use the SQL Editor snippet in `ADMIN_MODERATION.md` or the Supabase README. Test on a Supabase test project before production.
