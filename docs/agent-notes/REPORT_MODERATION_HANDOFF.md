@@ -46,4 +46,4 @@ Handover review requests now enter the administrator queue as their own source k
 
 ## Database and rollout
 
-Apply `supabase/migrations/20261214000000_report_foundation.sql`, `20261215000000_safety_and_appeals.sql` and `20261216000000_admin_foundation.sql` in order. The fresh-install schema and teardown script also include these objects. The admin migration creates the role table and functions but does not seed an administrator; use the SQL Editor snippet in `ADMIN_MODERATION.md` or the Supabase README. Test on a Supabase test project before production.
+Apply `supabase/migrations/20261214000000_report_foundation.sql`, `20261215000000_safety_and_appeals.sql`, `20261216000000_admin_foundation.sql` and `20261217000000_default_admin_seed.sql` in order. The fresh-install schema and teardown script also include these objects. The seed migration creates `admin@cvsu.edu.ph` with a development password only while no administrator exists; change that password immediately and do not leave it enabled in production. See `ADMIN_MODERATION.md` for additional bootstrap SQL. Test on a Supabase test project before production.

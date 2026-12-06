@@ -26,7 +26,7 @@ function AccountRow({ icon, title, subtitle, onPress, last = false }) {
 export default function Profile() {
   const router = useRouter()
   const { user, logout } = useUser()
-  const { isAdmin } = useIsAdmin()
+  const { isAdmin, error: adminError, refresh: refreshAdmin } = useIsAdmin()
   const { pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications } = useNotifications()
   const [dialog, setDialog] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [showTerms, setShowTerms] = useState(false); const [policyDocument, setPolicyDocument] = useState('terms')
   const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'CVSU user'
@@ -40,20 +40,30 @@ export default function Profile() {
   }
   return <View style={ui.page}>
     <ScrollView contentContainerStyle={[ui.content, { paddingTop: 18, paddingBottom: 30 }]}>
-      <Text accessibilityRole="header" style={[ui.title, { fontSize: 24 }]}>Profile</Text>
+      <Text accessibilityRole="header" style={[ui.title, { fontSize: 24 }]}>{isAdmin ? 'Administrator' : 'Profile'}</Text>
       <View style={{ alignItems: 'center', paddingTop: 24, paddingBottom: 8 }}>
         <View><Avatar uri={user?.profilePic} size={96} /><TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit profile" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ position: 'absolute', right: -5, bottom: -2, width: 40, height: 40, borderRadius: 20, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }} hitSlop={4}><MaterialCommunityIcons name="pencil-outline" size={20} color={C.green} /></TouchableOpacity></View>
         <Text style={[ui.heading, { marginTop: 16, textAlign: 'center' }]}>{name}</Text>
         {!!user?.email && <Text style={[ui.muted, { marginTop: 4, textAlign: 'center' }]}>{user.email}</Text>}
+        {isAdmin && <View style={{ backgroundColor: C.sage, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, marginTop: 8 }}><Text style={{ color: C.green, fontWeight: '700', fontSize: 11 }}>ADMINISTRATOR</Text></View>}
         <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: 3 }}><Text style={{ color: C.green, fontWeight: '700' }}>Edit profile</Text></TouchableOpacity>
       </View>
-      <Section title="Your activity"><AccountRow icon="file-document-multiple-outline" title="My posts" subtitle="View your posts and archive" onPress={() => router.push('/(dashboard)/my-posts')} last /></Section>
-      {isAdmin && <Section title="Administration"><AccountRow icon="shield-check-outline" title="Moderation" subtitle="Review reports and handover review requests" onPress={() => router.push('/(dashboard)/admin')} last /></Section>}
+      {isAdmin && <Section title="Administration">
+        <AccountRow icon="view-dashboard-outline" title="Overview" subtitle="Counts, trends and recent activity" onPress={() => router.push('/(dashboard)/admin')} />
+        <AccountRow icon="shield-check-outline" title="Moderation queue" subtitle="Review reports and handover requests" onPress={() => router.push('/(dashboard)/admin/moderation')} />
+        <AccountRow icon="tools" title="Administrator tools" subtitle="Dashboard tools and upcoming modules" onPress={() => router.push('/(dashboard)/admin')} last />
+      </Section>}
+      {!!adminError && <View style={[ui.card, { padding: 15, marginTop: 16, borderColor: '#e7c4bf' }]}><Text style={{ color: C.text, fontWeight: '700' }}>Could not check administrator access</Text><Text style={[ui.muted, { marginTop: 4, lineHeight: 19 }]}>{adminError}</Text><TouchableOpacity accessibilityRole="button" onPress={refreshAdmin} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Check again</Text></TouchableOpacity></View>}
+      <Section title="Your activity">
+        <AccountRow icon="file-document-multiple-outline" title="My posts" subtitle="View your posts and archive" onPress={() => router.push('/(dashboard)/my-posts')} last={!isAdmin} />
+        {isAdmin && <AccountRow icon="format-list-checks" title="My requests" subtitle="Requests you sent and received" onPress={() => router.push('/(dashboard)/my-requests')} />}
+        {isAdmin && <AccountRow icon="flag-outline" title="My reports" subtitle="View reports and administrator replies" onPress={() => router.push('/(dashboard)/my-reports')} last />}
+      </Section>
       <Section title="Account & security">
         <AccountRow icon="lock-outline" title="Change password" onPress={() => router.push('/(dashboard)/change-password')} />
         <AccountRow icon="devices" title="Active sessions" subtitle="Manage signed-in devices" onPress={() => router.push('/(dashboard)/sessions')} />
-        <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} />
-        <AccountRow icon="flag-outline" title="My reports" subtitle="View reports and administrator replies" onPress={() => router.push('/(dashboard)/my-reports')} last />
+        <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} last={isAdmin} />
+        {!isAdmin && <AccountRow icon="flag-outline" title="My reports" subtitle="View reports and administrator replies" onPress={() => router.push('/(dashboard)/my-reports')} last />}
       </Section>
       <Section title="Preferences"><AccountRow icon="bell-outline" title="Phone notifications" subtitle={pushLabel} onPress={() => openDialog('notifications')} last /></Section>
       <Section title="Help & information">

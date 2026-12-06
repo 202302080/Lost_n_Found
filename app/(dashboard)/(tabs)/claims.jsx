@@ -11,6 +11,8 @@ import FilterDateField from '../../../components/FilterDateField'
 import { postDateBound } from '../../../lib/postDateFilter'
 import PostTypeFilter from '../../../components/PostTypeFilter'
 import { C, ui } from '../../../components/AppUI'
+import ModerationQueue from '../../../components/admin/ModerationQueue'
+import { useIsAdmin } from '../../../hooks/useIsAdmin'
 import { useUser } from '../../../hooks/useUser'
 import { supabase } from '../../../lib/supabase'
 import { useTabletLayout } from '../../../lib/tabletLayout'
@@ -19,7 +21,7 @@ const PAGE_SIZE = 100
 const nameOf = p => `${p?.first_name || ''} ${p?.last_name || ''}`.trim() || 'CVSU user'
 const statuses = [['all', 'All statuses'], ['pending', 'Pending'], ['accepted', 'Accepted'], ['completed', 'Returned'], ['rejected', 'Declined'], ['cancelled', 'Cancelled']]
 
-export default function Claims({ onBack, postSpecific = false, archived = false }) {
+export function Claims({ onBack, postSpecific = false, archived = false }) {
   const router = useRouter(); const { postId, postTitle, archive } = useLocalSearchParams(); const isArchive = archived || archive === '1'; const selectedPostId = postSpecific && typeof postId === 'string' ? postId : null; const { user } = useUser()
   // Tablets: wider page with request cards two to a row; phones keep the list.
   const { columns, gap, cellWidth, contentStyle } = useTabletLayout({ maxColumns: 2 })
@@ -80,4 +82,9 @@ export default function Claims({ onBack, postSpecific = false, archived = false 
       </SheetFormScrollView>
     </MapSheet>
   </View>
+}
+
+export default function ClaimsTab() {
+  const { isAdmin } = useIsAdmin()
+  return isAdmin ? <ModerationQueue mode="tab" /> : <Claims />
 }

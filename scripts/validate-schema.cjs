@@ -21,7 +21,37 @@ for (const name of migrations.filter(name => name > '20261209000000_reopen_claim
 const fixture = `
 create role anon; create role authenticated; create role supabase_auth_admin;
 create schema auth; create schema storage; create schema extensions;
-create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb default '{}'::jsonb);
+create table auth.users(
+  id uuid primary key,
+  instance_id uuid,
+  aud text default 'authenticated',
+  role text default 'authenticated',
+  email text,
+  encrypted_password text,
+  email_confirmed_at timestamptz,
+  confirmation_token text default '',
+  email_change text default '',
+  email_change_token_new text default '',
+  email_change_token_current text default '',
+  recovery_token text default '',
+  phone_change text default '',
+  phone_change_token text default '',
+  raw_app_meta_data jsonb default '{}'::jsonb,
+  raw_user_meta_data jsonb default '{}'::jsonb,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+create table auth.identities(
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  provider text not null,
+  provider_id text not null,
+  identity_data jsonb not null default '{}'::jsonb,
+  last_sign_in_at timestamptz,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  unique (provider_id, provider)
+);
 create table auth.sessions(id uuid primary key, user_id uuid, user_agent text, created_at timestamptz, updated_at timestamptz, not_after timestamptz);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
@@ -160,6 +190,8 @@ async function exerciseUpgrade() {
     await admin(db)
     const before = await scalar(db, `select count(*)::int from public.notifications`)
     for (const name of migrations.filter(name => name >= '20261210000000_secure_handover.sql')) await db.exec(read(`supabase/migrations/${name}`))
+    assert.equal(await scalar(db, `select count(*)::int from private.admin_users`), 0, 'seed must not run on an established database')
+    assert.equal(await scalar(db, `select count(*)::int from auth.users where email='admin@cvsu.edu.ph'`), 0, 'seed must not create the default account on an established database')
     const upgradedClaim = (await db.query(`select status, poster_confirmed_at, requester_confirmed_at from public.post_claims where id=$1`, [claim])).rows[0]
     assert.equal(upgradedClaim.status, 'accepted'); assert.equal(upgradedClaim.poster_confirmed_at, null); assert.equal(upgradedClaim.requester_confirmed_at, null)
     assert.equal(await scalar(db, `select count(*)::int from public.notifications`), before, 'upgrade must not create false handover notifications')
@@ -176,6 +208,10 @@ async function main() {
   const fresh = await database(); const upgraded = await database()
   try {
     await fresh.exec(schema)
+    assert.equal(await scalar(fresh, `select count(*)::int from auth.users where email='admin@cvsu.edu.ph' and email_confirmed_at is not null`), 1, 'fresh schema must seed the bootstrap administrator')
+    assert.equal(await scalar(fresh, `select extensions.crypt('founditadmin123', encrypted_password) = encrypted_password from auth.users where email='admin@cvsu.edu.ph'`), true, 'seeded administrator password must verify')
+    assert.equal(await scalar(fresh, `select count(*)::int from auth.identities i join auth.users u on u.id=i.user_id where u.email='admin@cvsu.edu.ph' and i.provider='email'`), 1, 'seeded administrator must have an email identity')
+    assert.equal(await scalar(fresh, `select count(*)::int from private.admin_users a join auth.users u on u.id=a.user_id where u.email='admin@cvsu.edu.ph' and a.revoked_at is null`), 1, 'seeded administrator must be granted admin access')
     for (const migration of migrations) await upgraded.exec(read(`supabase/migrations/${migration}`))
     assert.deepEqual(await snapshot(fresh), await snapshot(upgraded), 'fresh schema differs from migrations')
     console.log(`Fresh schema matches ${migrations.length} migrations (objects, definitions, policies and grants).`)

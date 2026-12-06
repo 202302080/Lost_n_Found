@@ -8,10 +8,12 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { C, PostRow, ui } from '../../../components/AppUI'
 import { FadeIn, PostListSkeleton } from '../../../components/MotionUI'
+import AdminDashboard from '../../../components/admin/AdminDashboard'
 import { listPosts } from '../../../lib/data'
 import { postDateBound } from '../../../lib/postDateFilter'
 import PostTypeFilter from '../../../components/PostTypeFilter'
 import FilterDateField from '../../../components/FilterDateField'
+import { useIsAdmin } from '../../../hooks/useIsAdmin'
 import { useUser } from '../../../hooks/useUser'
 import { useNotifications } from '../../../contexts/NotificationsContext'
 import { useTabletLayout } from '../../../lib/tabletLayout'
@@ -150,4 +152,7 @@ export function FeedScreen({ allPosts = false }) {
   </View>
 }
 
-export default function Feed() { return <FeedScreen /> }
+export default function Feed() {
+  const { isAdmin } = useIsAdmin()
+  return isAdmin ? <AdminDashboard mode="tab" /> : <FeedScreen />
+}

@@ -9,7 +9,9 @@
     "web": "expo start --web",
     "validate:schema": "node scripts/validate-schema.cjs",
     "test:safety": "node scripts/test-safety.cjs",
-    "test:admin": "node scripts/test-admin.cjs"
+    "test:admin": "node scripts/test-admin.cjs",
+    "test:admin-dashboard": "node scripts/test-admin-dashboard.cjs",
+    "test:seeds": "node scripts/test-seeds.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/nunito": "^0.4.2",

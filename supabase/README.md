@@ -121,6 +121,19 @@ Apply `migrations/20261215000000_safety_and_appeals.sql` after the report founda
 
 Apply `migrations/20261216000000_admin_foundation.sql` after the safety migration before releasing the moderation screens. It adds two actor types only: regular users and administrators. Administrator access is read from `private.admin_users` by `private.is_admin()`, which also requires a confirmed `@cvsu.edu.ph` email and a non-suspended account. There is no moderator role and no in-app role management. Administrative tables have no client grants; the app uses RPCs, and every RPC checks the role again.
 
+Apply `migrations/20261218000000_admin_dashboard.sql` after the default-admin seed before releasing the administrator dashboard. It adds date-range indexes and the administrator-only `admin_dashboard_overview(p_days integer default 30)` RPC. The RPC returns live totals, a daily trend for the selected range, recovery rates, breakdowns, the newest moderation cases and a merged activity feed. It accepts 1–365 days; the app offers 7, 30 and 90. Everything is computed from current tables rather than cached counters, so no backfill is needed. The new indexes affect large projects only; check query time on a realistic dataset before relying on the dashboard in production. The app uses the same RPC for the administrator Overview tab; `/admin` and `/admin/moderation` remain deeper entry points, and the role-aware main tabs need no further database changes.
+
+### Default development administrator
+
+The fresh-install schema and the `20261217000000_default_admin_seed.sql` migration create a bootstrap administrator only on a brand-new database. The seed skips when an active administrator already exists and also skips when any account has already been created, so applying migrations to a live project never adds a known-password account:
+
+- **Email:** `admin@cvsu.edu.ph`
+- **Password:** `founditadmin123`
+
+The app signs in with email, not a separate username. Change this password immediately after the first sign-in. These credentials are in the repository and are not safe for production; do not leave this account on the default password. The seed does not overwrite an administrator that is already configured and does not run once any account exists. On a brand-new database it confirms the account's email and sets this password. Remove or replace the account before deploying.
+
+For a production rebuild without the default account, run `set app.seed_default_admin = 'off';` before `schema.sql` in the same SQL Editor session. To remove an existing default account, run `seeds/remove_default_admin.sql`, which revokes access by default and includes a commented-out destructive delete. Remove or replace the account before deploying.
+
 Seed or revoke an administrator in the SQL Editor. Replace the email first. Granting requires the account to have signed up already.
 
 ```sql
@@ -144,4 +157,22 @@ The queue combines post reports, response/message reports and handover review re
 
 Hiding a reported post or message removes it from normal reads; its owner and existing request participants can still see a hidden post. A hidden initial response is replaced with `[Content hidden by an administrator]`. The original is copied to `private.moderation_evidence` first and can be restored. Account restrictions are `warning` (recorded only), `limited` (no new requests, messages, reports or review requests) and `suspended` (no normal reads and no writes). Restrictions and contact-detail access are audited. Internal notes and audits are never exposed to reporters.
 
-Existing post, request or profile deletions can still delete related case rows through cascades. Decide retention, staffing, escalation and appeal policies before treating the queue as a production moderation service. See [ADMIN_MODERATION.md](../docs/agent-notes/ADMIN_MODERATION.md) for the full behavior and verification steps. `npm run test:admin` checks the main paths against an isolated local database; it does not replace testing with real Supabase Auth, Storage, Realtime and multiple devices.
+Existing post, request or profile deletions can still delete related case rows through cascades. Decide retention, staffing, escalation and appeal policies before treating the queue as a production moderation service. See [ADMIN_MODERATION.md](../docs/agent-notes/ADMIN_MODERATION.md) for the full behavior and verification steps. `npm run test:admin` checks the main paths against an isolated local database; `npm run test:admin-dashboard` checks the overview metrics and access. Neither replaces testing with real Supabase Auth, Storage, Realtime and multiple devices.
+
+## Demo seed data (development only)
+
+`seeds/demo.sql` is an optional dataset for looking through the app without creating accounts and reports by hand. It is not part of `schema.sql` or `migrations/`, so a normal rebuild never contains it.
+
+It creates:
+
+- 8 demo accounts with the shared password `demo12345`:
+  `demo.maria@cvsu.edu.ph`, `demo.jose@cvsu.edu.ph`, `demo.ana@cvsu.edu.ph`, `demo.carlo@cvsu.edu.ph`, `demo.liza@cvsu.edu.ph`, `demo.paolo@cvsu.edu.ph`, `demo.bea@cvsu.edu.ph`, and `demo.miguel@cvsu.edu.ph`.
+- 13 posts, 7 requests, 2 request messages, 3 post reports, 1 chat report and 1 handover appeal.
+- 5 moderation cases, including one `in_review` case with an internal note and a reporter reply, and one `resolved` case.
+- No uploaded images, so no Storage objects are required.
+
+Run `seeds/demo.sql` in the SQL Editor after the schema. It is idempotent and can be run again. The seed only enriches moderation cases while they are still `submitted`, so it will not overwrite decisions made by a real administrator.
+
+To remove it, run `seeds/demo_cleanup.sql`. It deletes only the fixed demo accounts and their cascaded data; real accounts, the default administrator and real posts remain. Run the cleanup before `drop_schema.sql` if you plan to rebuild, because the teardown preserves Auth users and would otherwise leave the demo accounts without profiles.
+
+For deployment, do not run `seeds/demo.sql`. A `drop_schema.sql` → `schema.sql` rebuild has no demo data. `npm run test:seeds` verifies the seed counts, idempotence, cleanup isolation and the default-admin opt-out against an isolated local database. See [DEMO_SEED.md](../docs/agent-notes/DEMO_SEED.md) for the fixed IDs and verification details.

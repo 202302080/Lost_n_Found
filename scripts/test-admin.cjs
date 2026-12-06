@@ -28,7 +28,7 @@ async function main() {
        values ($1,'poster@cvsu.edu.ph',now(),'{"first_name":"Poster","last_name":"Account"}'),
               ($2,'requester@cvsu.edu.ph',now(),'{"first_name":"Requester","last_name":"Account"}'),
               ($3,'outsider@cvsu.edu.ph',now(),'{"first_name":"Outsider","last_name":"Account"}'),
-              ($4,'admin@cvsu.edu.ph',now(),'{"first_name":"Admin","last_name":"Account"}')`,
+              ($4,'testadmin@cvsu.edu.ph',now(),'{"first_name":"Admin","last_name":"Account"}')`,
       [ids.poster, ids.requester, ids.outsider, ids.admin],
     )
     await admin(db)

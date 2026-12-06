@@ -4,6 +4,19 @@
 
 The app has two actors: regular users and **administrators**. There is no moderator role and no in-app role management. Administrator access is read from `private.admin_users` by `private.is_admin()`, which also requires a confirmed `@cvsu.edu.ph` email and an account that is not suspended. The public `get_my_admin_status()` RPC is exposed only so the app can decide whether to show the Moderation entry point; every administrative RPC checks the role again.
 
+## Default development administrator
+
+A brand-new database seeds one bootstrap administrator. The seed is skipped when an active administrator already exists and when any account has already been created, so it never runs on an established project:
+
+- email `admin@cvsu.edu.ph`
+- password `founditadmin123`
+
+Sign in with that email; the app has no separate username field. Change the password immediately after the first sign-in. The credentials are committed to the repository, so do not leave this account on the default password in any shared or production project. The seed only runs on a brand-new database, where it sets the default account's password. Remove the account or replace it before deployment.
+
+For a fresh rebuild without it, run `set app.seed_default_admin = 'off';` before `schema.sql`. To remove an existing default account, run `seeds/remove_default_admin.sql`; it revokes access by default and includes a commented-out destructive delete.
+
+To add a real administrator instead, use the SQL snippets below. To disable the default account, change its password and then revoke or remove the seeded row.
+
 Seed or revoke administrators in the Supabase SQL Editor. Replace the email before running:
 
 ```sql
@@ -23,13 +36,45 @@ where user_id = (select id from auth.users where lower(email) = lower('admin@cvs
 
 The account must sign in again or reopen the app after a role change for the profile entry to update. The RPC remains authoritative even if the app shows a stale entry.
 
+## Main navigation
+
+Administrators use the same five tab routes as members, but the tab bar and each screen change by role. The role comes from the shared `AdminStatusProvider`, so `get_my_admin_status()` runs once per dashboard session instead of once per screen; the dashboard layout waits for the first result so administrators do not see the member tabs flash. Only the role-aware labels and content change, so notification deep links and existing routes keep working.
+
+| Position | Member | Administrator |
+|---|---|---|
+| 1 | Home (feed) | **Overview** (dashboard) |
+| 2 | Requests (claims) | **Moderation** (case queue) |
+| 3 | Create (raised plus) | **Actions** (raised bolt) |
+| 4 | Notifications | **Alerts** |
+| 5 | Profile | **Admin** (profile) |
+
+The Actions tab is an administrator-only hub for the phase-one dashboard and queue, member tools (`/create-post`, `/all-posts`, `/my-posts`, `/my-requests`, `/my-reports`) and the later-phase modules. Members never see the Actions tab and are redirected to Home if they open the route directly. Alerts keep the normal inbox and deep links, with All/Moderation/Requests filters. The Admin tab keeps the member account, security, preference, help and logout sections below the administrator-first entries. `AdminDashboard` and `ModerationQueue` are shared components with `full` and `tab` modes, so `/admin`, `/admin/moderation` and `/admin/case/[id]` remain valid deep-link targets.
+
 ## What administrators can do
 
-Profile → Administration → Moderation opens a queue that combines:
+The Overview tab and `/admin` open the administrator dashboard. It summarizes the app and links to the moderation queue, which combines:
 
 - post reports (`post_reports`),
 - response and message reports (`chat_reports`),
 - handover review requests (`private.handover_appeals`).
+
+## Dashboard and overview
+
+`app/(dashboard)/admin/index.jsx` is the administrator landing screen; the queue moved to `app/(dashboard)/admin/moderation.jsx`. The dashboard reads one administrator-only RPC, `public.admin_dashboard_overview(p_days integer default 30)`, which accepts 7, 30 or 90 days (the RPC allows 1–365). Totals are computed from the live tables, not cached counters, so the dashboard cannot drift from the queue or the feeds:
+
+- **Registered users** – all rows in `profiles`; the hint shows accounts created inside the selected range.
+- **Lost and found reports** – `posts` by `type`, with still-active counts.
+- **Recovered items** – posts with `status = 'returned'`.
+- **Pending reports** – moderation cases in `submitted` or `in_review`; pending and in-review are reported separately.
+- **Pending claims** – `post_claims.status = 'pending'`.
+- **Approved claims** – `accepted` plus `completed`; rejected claims use `rejected`. Cancelled, accepted and completed counts are also returned.
+- **Recovery rate** – returned posts ÷ all posts, plus lost-only and found-only rates.
+- **Trend** – one point per day for posts, lost, found, requests, reports, returns and new users, so the chart has no gaps.
+- **Recent reports** – the five newest cases with the same fields as the queue.
+- **Recent activity** – administrator audit entries merged with new accounts, item reports and requests, newest first.
+- **Breakdown** – posts by type and status, claims by status, and cases by status.
+
+The screen selects 7/30/90 days, renders simple `react-native-svg` line charts and bars, opens recent cases, and shows the later-phase tools (users, items and claims, notifications, reports, security, audit log) as disabled "Soon" cards. Tab mode keeps the greeting, range selector, key stats, pending-work callout, recovery, trend, recent reports and recent activity, and leaves the full breakdown and tool cards to `/admin`. The range affects trends and new-account counts; current totals always use the full tables. The dashboard only reads through the RPC, so non-administrators receive `Admin access required.` even if they reach the route.
 
 Cases are stored in `private.moderation_cases`. The queue can filter by status and source. A case can be moved through `submitted`, `in_review` and `resolved`, given a priority, and resolved with an outcome. Updates use a version check: a stale screen receives `CASE_CONFLICT` and must reload instead of overwriting another administrator's work.
 
@@ -84,6 +129,7 @@ Run:
 npm run validate:schema
 npm run test:safety
 npm run test:admin
+npm run test:admin-dashboard
 ```
 
-`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration, contact audit, restrictions, reporter history, notifications, suspension behavior and legacy status sync. It does not replace testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.
+`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration, contact audit, restrictions, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. Neither replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.

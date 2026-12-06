@@ -6,14 +6,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { C } from './AppUI'
 import { useNotifications } from '../contexts/NotificationsContext'
 import { usePostActions } from '../contexts/PostActionsContext'
+import { useIsAdmin } from '../hooks/useIsAdmin'
 import { useKeyboardOcclusion } from '../hooks/useKeyboardOcclusion'
 
-const ITEMS = {
+const MEMBER_ITEMS = {
   feed: { label: 'Home' },
   claims: { label: 'Requests' },
-  create: { label: 'Create', icon: 'plus' },
+  create: { label: 'Create', raised: true },
   notifications: { label: 'Notifications' },
   profile: { label: 'Profile' },
+}
+
+// Administrators get the same five routes with different content. The post
+// form moves to the Actions hub so the middle button can open other tools.
+const ADMIN_ITEMS = {
+  feed: { label: 'Overview', feather: 'grid' },
+  claims: { label: 'Moderation', feather: 'shield' },
+  actions: { label: 'Actions', feather: 'zap', raised: true },
+  notifications: { label: 'Alerts', feather: 'bell' },
+  profile: { label: 'Admin', feather: 'user-check' },
 }
 
 // Rounded outline icons use the same silhouette for the selected filled state.
@@ -28,16 +39,15 @@ function TabIcon({ name, color, filled }) {
   </Svg>
 }
 
-function MainTabBar({ state, emitter, navigateToTab, unread, hidden }) {
+function MainTabBar({ state, emitter, navigateToTab, unread, hidden, items }) {
   const insets = useSafeAreaInsets()
   if (hidden) return null
   return <View style={{ backgroundColor: C.card, borderTopWidth: 1, borderTopColor: '#e9e5df', paddingHorizontal: 8, paddingTop: 8, paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 8) }}>
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: 620, alignSelf: 'center' }}>
       {state.routes.map((route, index) => {
-        const item = ITEMS[route.name]
+        const item = items[route.name]
         if (!item) return null
         const focused = state.index === index
-        const create = route.name === 'create'
         const badge = route.name === 'notifications' && unread > 0 ? (unread > 99 ? '99+' : String(unread)) : null
         const label = badge ? `${item.label}, ${unread} unread` : item.label
         const color = focused ? C.green : C.muted
@@ -45,7 +55,7 @@ function MainTabBar({ state, emitter, navigateToTab, unread, hidden }) {
           const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
           if (!focused && !event.defaultPrevented) navigateToTab(route.key)
         }} onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })} style={{ flex: 1, minWidth: 0, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-          {create ? <View style={{ width: 50, height: 50, borderRadius: 25, borderWidth: focused ? 3 : 0, borderColor: C.sage, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' }}><Feather name="plus" size={27} color="white" /></View> : <><View style={{ width: 34, height: 28, alignItems: 'center', justifyContent: 'center' }}><TabIcon name={route.name} filled={focused} color={color} />{badge && <View style={{ position: 'absolute', top: -7, right: -9, minWidth: 17, height: 17, paddingHorizontal: 3, borderRadius: 9, backgroundColor: '#b84230', justifyContent: 'center', alignItems: 'center' }}><Text allowFontScaling={false} style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{badge}</Text></View>}</View><Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: focused ? '700' : '500', textAlign: 'center' }}>{item.label}</Text></>}
+          {item.raised ? <View style={{ width: 50, height: 50, borderRadius: 25, borderWidth: focused ? 3 : 0, borderColor: C.sage, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' }}><Feather name={item.feather || 'plus'} size={27} color="white" /></View> : <><View style={{ width: 34, height: 28, alignItems: 'center', justifyContent: 'center' }}>{item.feather ? <Feather name={item.feather} size={23} color={color} /> : <TabIcon name={route.name} filled={focused} color={color} />}{badge && <View style={{ position: 'absolute', top: -7, right: -9, minWidth: 17, height: 17, paddingHorizontal: 3, borderRadius: 9, backgroundColor: '#b84230', justifyContent: 'center', alignItems: 'center' }}><Text allowFontScaling={false} style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{badge}</Text></View>}</View><Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: focused ? '700' : '500', textAlign: 'center' }}>{item.label}</Text></>}
         </Pressable>
       })}
     </View>
@@ -56,11 +66,14 @@ export default function DashboardTabs() {
   const { unread } = useNotifications()
   const { postActionsVisible } = usePostActions()
   const { keyboardOpen } = useKeyboardOcclusion()
-  return <Tabs backBehavior="history" tabBar={props => <MainTabBar {...props} unread={unread} hidden={postActionsVisible || keyboardOpen} />} screenOptions={{ headerShown: false }}>
-    <Tabs.Screen name="feed" options={{ title: 'Home' }} />
-    <Tabs.Screen name="claims" options={{ title: 'Requests' }} />
+  const { isAdmin } = useIsAdmin()
+  const items = isAdmin ? ADMIN_ITEMS : MEMBER_ITEMS
+  return <Tabs backBehavior="history" tabBar={props => <MainTabBar {...props} items={items} unread={unread} hidden={postActionsVisible || keyboardOpen} />} screenOptions={{ headerShown: false }}>
+    <Tabs.Screen name="feed" options={{ title: isAdmin ? 'Overview' : 'Home' }} />
+    <Tabs.Screen name="claims" options={{ title: isAdmin ? 'Moderation' : 'Requests' }} />
     <Tabs.Screen name="create" options={{ title: 'Create' }} />
-    <Tabs.Screen name="notifications" options={{ title: 'Notifications' }} />
-    <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+    <Tabs.Screen name="actions" options={{ title: 'Actions' }} />
+    <Tabs.Screen name="notifications" options={{ title: isAdmin ? 'Alerts' : 'Notifications' }} />
+    <Tabs.Screen name="profile" options={{ title: isAdmin ? 'Admin' : 'Profile' }} />
   </Tabs>
 }

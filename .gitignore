@@ -45,4 +45,4 @@ yarn-error.*
 # backend uploaded files
 backend/uploads/
 
-.system.plans/
+system.plans/

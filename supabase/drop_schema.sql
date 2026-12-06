@@ -56,6 +56,7 @@ end $$;
 
 drop view if exists private.v_moderation_queue;
 
+drop function if exists public.admin_dashboard_overview(integer);
 drop function if exists public.admin_update_case(uuid,integer,text,text,text,text);
 drop function if exists public.admin_get_case_audit(uuid);
 drop function if exists public.admin_get_case_contact(uuid);

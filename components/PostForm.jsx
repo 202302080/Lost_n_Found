@@ -20,7 +20,7 @@ import { useTabletLayout } from '../lib/tabletLayout'
 import { usePostActions } from '../contexts/PostActionsContext'
 
 const MAX_PHOTOS = 5
-export default function PostForm({ initial = null }) {
+export default function PostForm({ initial = null, showBack = false, backHref = '/(dashboard)/feed', doneHref = '/(dashboard)/feed' }) {
   const { width, height, fontScale } = useWindowDimensions()
   const { keyboardOpen } = useKeyboardOcclusion()
   const [footerHeight, setFooterHeight] = useState(0)
@@ -41,7 +41,7 @@ export default function PostForm({ initial = null }) {
   const photoSize = Math.max(1, (photoStripWidth - 20) / 3)
   const emptySlots = Math.max(0, 3 - photos.length - (photos.length < MAX_PHOTOS ? 1 : 0))
   const fail = message => { setError(message); toast(message, 'error') }
-  const goBack = () => initial && router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')
+  const goBack = () => (initial || showBack) && router.canGoBack() ? router.back() : router.navigate(backHref)
   const hasChanges = type !== (initial?.type || 'lost') || item !== (initial?.item || '') || location !== (initial?.location || '') || description !== (initial?.description || '') || contact !== (initial?.contact || '') || messenger !== (initial?.messenger || '') || (point?.latitude ?? null) !== (initial?.latitude ?? null) || (point?.longitude ?? null) !== (initial?.longitude ?? null) || photos.length !== initialPaths.length || photos.some((photo, index) => photo.path !== initialPaths[index])
   useFocusEffect(useCallback(() => {
     if (initial) return
@@ -109,7 +109,7 @@ export default function PostForm({ initial = null }) {
       writeStarted = true
       const { error: err } = await request.select('id').single(); if (err) throw err
       await Promise.all(initialPaths.filter(path => !paths.includes(path)).map(path => removeImage('post-images', path)))
-      setItem(''); setLocation(''); setDescription(''); setContact(''); setMessenger(''); setPoint(null); setPhotos([]); setType('lost'); notifyPostsChanged(); router.replace('/(dashboard)/feed'); toast(initial ? 'Post updated.' : 'Post published.')
+      setItem(''); setLocation(''); setDescription(''); setContact(''); setMessenger(''); setPoint(null); setPhotos([]); setType('lost'); notifyPostsChanged(); router.replace(doneHref); toast(initial ? 'Post updated.' : 'Post published.')
     } catch (err) {
       if (!writeStarted) await Promise.all(uploaded.map(path => removeImage('post-images', path)))
       else if (uploaded.length) console.warn('Post photos may need cleanup after an uncertain save.')
@@ -119,7 +119,7 @@ export default function PostForm({ initial = null }) {
   }
   const stackChoices = width < 320 || fontScale > 1.45
   return <KeyboardAvoidingView style={ui.page} behavior="padding" automaticOffset>
-    <View style={[ui.row, { paddingTop: initial ? 10 : 18, paddingHorizontal: 16, paddingBottom: initial ? 14 : 8, gap: 14 }, L.tablet && { width: '100%', maxWidth: L.contentWidth + L.sidePadding * 2, alignSelf: 'center', paddingHorizontal: L.sidePadding }]}>{initial && <TouchableOpacity onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>}<Text accessibilityRole="header" style={[ui.heading, { fontSize: initial ? 19 : 24 }]}>{initial ? 'Edit post' : 'Create post'}</Text></View>
+    <View style={[ui.row, { paddingTop: initial ? 10 : 18, paddingHorizontal: 16, paddingBottom: initial ? 14 : 8, gap: 14 }, L.tablet && { width: '100%', maxWidth: L.contentWidth + L.sidePadding * 2, alignSelf: 'center', paddingHorizontal: L.sidePadding }]}>{(initial || showBack) && <TouchableOpacity onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>}<Text accessibilityRole="header" style={[ui.heading, { fontSize: initial ? 19 : 24 }]}>{initial ? 'Edit post' : 'Create post'}</Text></View>
     <KeyboardAwareScrollView bottomOffset={(hasChanges || busy ? footerHeight : 0) + 16} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingBottom: 24 }, L.contentStyle]}>
       {!initial && <Text style={[ui.muted, { lineHeight: 20, marginBottom: 20 }]}>Share a few details to help an item find its way home.</Text>}
       <View style={L.wide ? { flexDirection: 'row', gap: 28, alignItems: 'flex-start' } : null}><View style={column}>
