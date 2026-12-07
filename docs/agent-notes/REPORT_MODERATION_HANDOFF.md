@@ -13,7 +13,7 @@ The app records reports of a post, an initial request response or a private mess
 
 ## Role model
 
-There are two actors: regular users and administrators. There is no moderator role, no case assignment and no in-app role management. Administrators are seeded through the SQL Editor into `private.admin_users`. `private.is_admin()` also requires a confirmed CVSU email and a non-suspended account. Administrative tables have no client grants; the app uses `security definer` RPCs.
+There are two actors: regular users and administrators. There is no moderator role and no case assignment. Administrators are stored in `private.admin_users`; they can grant or revoke the role from the Users screens, subject to self-revocation and last-administrator protection. `private.is_admin()` also requires a confirmed CVSU email and a non-suspended account. Administrative tables have no client grants; the app uses `security definer` RPCs.
 
 Do not reintroduce a role stored in profiles, user metadata or the app client. Any future role expansion must keep the same server-side check on every operation.
 
@@ -31,7 +31,7 @@ Do not reintroduce a role stored in profiles, user metadata or the app client. A
 
 ## Remaining operational work
 
-1. Agree on who may be an administrator, how appointments and revocations are reviewed, and how the shared queue is staffed. Appointment is SQL-only today, with no dual control or expiry.
+1. Agree on who may be an administrator, how appointments and revocations are reviewed, and how the shared queue is staffed. Appointment is available in the Users screens, with no dual control, expiry, or review date yet.
 2. Decide retention and escalation policies. Deleting the associated post, request or profile can still cascade to case rows. Preservation of evidence must be deliberate, restricted, time-bounded and reviewed for privacy obligations.
 3. Add a real urgent-threat process and on-call monitoring. The app is not an emergency service and the queue does not guarantee a response time.
 4. Define how reporters are told about outcomes and how restrictions can be appealed. A reply is manual; there is no automated decision, guaranteed delivery or status explanation beyond the reply text.

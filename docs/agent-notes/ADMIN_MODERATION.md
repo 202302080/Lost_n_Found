@@ -2,7 +2,7 @@
 
 ## Roles and bootstrap
 
-The app has two actors: regular users and **administrators**. There is no moderator role and no in-app role management. Administrator access is read from `private.admin_users` by `private.is_admin()`, which also requires a confirmed `@cvsu.edu.ph` email and an account that is not suspended. The public `get_my_admin_status()` RPC is exposed only so the app can decide whether to show the Moderation entry point; every administrative RPC checks the role again.
+The app has two actors: regular users and **administrators**. There is no moderator role. Administrator access is read from `private.admin_users` by `private.is_admin()`, which also requires a confirmed `@cvsu.edu.ph` email and an account that is not suspended. Administrators can grant or revoke the role from the Users screens, subject to the last-administrator and self-revocation protections. The public `get_my_admin_status()` RPC is exposed only so the app can decide whether to show administrator entry points; every administrative RPC checks the role again.
 
 ## Default development administrator
 
@@ -48,7 +48,7 @@ Administrators use the same five tab routes as members, but the tab bar and each
 | 4 | Notifications | **Alerts** |
 | 5 | Profile | **Admin** (profile) |
 
-The Actions tab is an administrator-only hub for the phase-one dashboard and queue, member tools (`/create-post`, `/all-posts`, `/my-posts`, `/my-requests`, `/my-reports`) and the later-phase modules. Members never see the Actions tab and are redirected to Home if they open the route directly. Alerts keep the normal inbox and deep links, with All/Moderation/Requests filters. The Admin tab keeps the member account, security, preference, help and logout sections below the administrator-first entries. `AdminDashboard` and `ModerationQueue` are shared components with `full` and `tab` modes, so `/admin`, `/admin/moderation` and `/admin/case/[id]` remain valid deep-link targets.
+The Actions tab is an administrator-only hub for the dashboard, moderation queue, Users directory, member tools (`/create-post`, `/all-posts`, `/my-posts`, `/my-requests`, `/my-reports`) and the later-phase modules. Members never see the Actions tab and are redirected to Home if they open the route directly. Alerts keep the normal inbox and deep links, with All/Moderation/Requests filters. The Admin tab keeps the member account, security, preference, help and logout sections below the administrator-first entries. `AdminDashboard` and `ModerationQueue` are shared components with `full` and `tab` modes, so `/admin`, `/admin/moderation` and `/admin/case/[id]` remain valid deep-link targets.
 
 ## What administrators can do
 
@@ -74,7 +74,23 @@ The Overview tab and `/admin` open the administrator dashboard. It summarizes th
 - **Recent activity** – administrator audit entries merged with new accounts, item reports and requests, newest first.
 - **Breakdown** – posts by type and status, claims by status, and cases by status.
 
-The screen selects 7/30/90 days, renders simple `react-native-svg` line charts and bars, opens recent cases, and shows the later-phase tools (users, items and claims, notifications, reports, security, audit log) as disabled "Soon" cards. Tab mode keeps the greeting, range selector, key stats, pending-work callout, recovery, trend, recent reports and recent activity, and leaves the full breakdown and tool cards to `/admin`. The range affects trends and new-account counts; current totals always use the full tables. The dashboard only reads through the RPC, so non-administrators receive `Admin access required.` even if they reach the route.
+The screen selects 7/30/90 days, renders simple `react-native-svg` line charts and bars, opens recent cases, and shows Users plus the later-phase tools (items and claims, notifications, reports, security, audit log) as cards; only the later-phase tools are disabled "Soon" cards. Tab mode keeps the greeting, range selector, key stats, pending-work callout, recovery, trend, recent reports and recent activity, and leaves the full breakdown and tool cards to `/admin`. The range affects trends and new-account counts; current totals always use the full tables. The dashboard only reads through the RPC, so non-administrators receive `Admin access required.` even if they reach the route.
+
+## Users and roles
+
+`/admin/users` searches accounts by name or email and filters by administrators, restricted, suspended, and unverified. Results are paged 25 at a time and show verification, role, and restriction badges. Search and filter changes reload from the first page; the total always comes from the filtered result set.
+
+`/admin/users/[id]` shows the profile, account email, CVSU verification, counts, administrator grant details, restriction history, recent posts and reports, active sessions, and account-related audit entries. Administrators can grant or revoke the role, restrict the account, and lift an active restriction. Grants and revocations use a confirmation dialog; restrictions and lifts reuse the reason sheet.
+
+Role changes are enforced in the database:
+
+- only an active administrator can call the account RPCs;
+- a grant requires a confirmed `@cvsu.edu.ph` email and a non-suspended account;
+- an administrator cannot revoke their own access, which also prevents removing the last active administrator;
+- revocation is read on every RPC, so a stale client loses access immediately;
+- `admin_granted` and `admin_revoked` actions are written to `private.admin_audit_log`.
+
+Hidden posts in the recent-posts list are not linked, because hidden content is visible only to its owner and existing request participants. Review it through the related moderation case.
 
 Cases are stored in `private.moderation_cases`. The queue can filter by status and source. A case can be moved through `submitted`, `in_review` and `resolved`, given a priority, and resolved with an outcome. Updates use a version check: a stale screen receives `CASE_CONFLICT` and must reload instead of overwriting another administrator's work.
 
@@ -87,6 +103,8 @@ Reported content hiding works as follows:
 - a reported initial response is replaced with `[Content hidden by an administrator]`.
 
 The original post/message/response is copied to `private.moderation_evidence` before hiding and restored from that evidence. Restoration is an explicit administrator action with a reason.
+
+The content owner receives a generic in-app notification when their post, message or response is hidden (`content_hidden`) and again when it is restored (`content_restored`). The notification routes to My posts or My requests; the administrator's reason stays in the internal audit log and is not shown to the owner. Existing hidden content is not backfilled with notifications.
 
 Account restrictions use `private.account_restrictions`:
 
@@ -113,13 +131,17 @@ Administrative tables live in the `private` schema and have no grants to `public
 - `admin_list_user_restrictions(p_user_id)`
 - `admin_restrict_account(...)`
 - `admin_lift_restriction(...)`
+- `admin_search_users(p_query, p_filter, p_offset, p_limit)`
+- `admin_get_user(p_user_id)`
+- `admin_grant_role(p_user_id)`
+- `admin_revoke_role(p_user_id)`
 - `list_my_reports(p_offset)`
 
 Legacy chat-report statuses and handover-appeal statuses stay in step with the case. The old `list_my_chat_reports` and `list_my_handover_reviews` RPCs remain for compatibility, but the app now uses `list_my_reports`.
 
 ## Known limits
 
-The queue is shared by all administrators; there is no assignment, claim or conflict warning beyond the version check. Notification delivery is in-app only. There is no scheduled cleanup, retention automation, emergency escalation channel or guaranteed response time. Hiding content is reversible, but deleting the underlying post, request or account can still remove related case rows through cascades. Define retention, staffing, escalation and appeal policies before treating this as a production moderation service.
+The queue is shared by all administrators; there is no assignment, claim or conflict warning beyond the version check. Notification delivery is in-app only. There is no scheduled cleanup, retention automation, emergency escalation channel or guaranteed response time. Hiding content is reversible, but deleting the underlying post, request or account can still remove related case rows through cascades. Administrator grants have no expiry or review date yet, and the Users module cannot reset passwords or revoke another account's sessions. Define retention, staffing, escalation and appeal policies before treating this as a production moderation service.
 
 ## Verification
 
@@ -130,6 +152,7 @@ npm run validate:schema
 npm run test:safety
 npm run test:admin
 npm run test:admin-dashboard
+npm run test:admin-users
 ```
 
-`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration, contact audit, restrictions, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. Neither replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.
+`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration and owner notifications, contact audit, restrictions, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. `test:admin-users` checks account search, filters, paging, detail, grants, revocations, self-protection, restrictions, sessions, audit, and non-administrator rejection. None replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.

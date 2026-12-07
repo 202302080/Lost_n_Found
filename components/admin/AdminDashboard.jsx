@@ -205,7 +205,7 @@ export default function AdminDashboard({ mode = 'full' }) {
     : [stats.users, stats.lost, stats.found, stats.recovered, stats.pendingReports, stats.pendingClaims, stats.approved, stats.rejected]
   const tools = [
     { icon: 'shield-checkmark-outline', title: 'Moderation', subtitle: 'Review reports, appeals and account restrictions.', onPress: () => router.push('/(dashboard)/admin/moderation') },
-    { icon: 'people-outline', title: 'Users', subtitle: 'Accounts, roles and access.', badge: 'Soon' },
+    { icon: 'people-outline', title: 'Users', subtitle: 'Accounts, roles and access.', onPress: () => router.push('/(dashboard)/admin/users') },
     { icon: 'cube-outline', title: 'Items and claims', subtitle: 'Reports, categories and claim verification.', badge: 'Soon' },
     { icon: 'notifications-outline', title: 'Notifications', subtitle: 'Announcements and delivery status.', badge: 'Soon' },
     { icon: 'bar-chart-outline', title: 'Reports', subtitle: 'Summaries, exports and trends.', badge: 'Soon' },
@@ -303,7 +303,7 @@ export default function AdminDashboard({ mode = 'full' }) {
         </View>
 
         {compact ? <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/admin')} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Open full administration</Text></TouchableOpacity> : <>
-          <SectionTitle subtitle="Moderation is available now. The remaining tools arrive in later phases.">Administrator tools</SectionTitle>
+          <SectionTitle subtitle="Moderation and accounts are available now. The remaining tools arrive in later phases.">Administrator tools</SectionTitle>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             {tools.map(tool => <AdminActionTile key={tool.title} {...tool} />)}
           </View>

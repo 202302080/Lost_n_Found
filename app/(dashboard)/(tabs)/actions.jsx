@@ -26,6 +26,7 @@ export default function Actions() {
   const administration = [
     { icon: 'grid-outline', title: 'Overview', subtitle: 'Counts, trends and recent activity.', onPress: () => router.push('/(dashboard)/admin') },
     { icon: 'shield-checkmark-outline', title: 'Moderation queue', subtitle: 'Review reports and handover requests.', onPress: () => router.push('/(dashboard)/admin/moderation') },
+    { icon: 'people-outline', title: 'Users', subtitle: 'Accounts, roles and access.', onPress: () => router.push('/(dashboard)/admin/users') },
   ]
   const publishing = [
     { icon: 'add-circle-outline', title: 'Create a post', subtitle: 'Publish a lost or found item report.', onPress: () => router.push('/(dashboard)/create-post') },
@@ -37,7 +38,6 @@ export default function Actions() {
     { icon: 'flag-outline', title: 'My reports', subtitle: 'Reports and administrator replies.', onPress: () => router.push('/(dashboard)/my-reports') },
   ]
   const upcoming = [
-    { icon: 'people-outline', title: 'Users', subtitle: 'Accounts, roles and access.', badge: 'Soon' },
     { icon: 'cube-outline', title: 'Items and claims', subtitle: 'Reports, categories and claim verification.', badge: 'Soon' },
     { icon: 'notifications-outline', title: 'Notifications', subtitle: 'Announcements and delivery status.', badge: 'Soon' },
     { icon: 'bar-chart-outline', title: 'Reports', subtitle: 'Summaries, exports and trends.', badge: 'Soon' },
@@ -48,7 +48,7 @@ export default function Actions() {
     <Text style={{ color: C.muted, fontSize: 14 }}>{greeting}</Text>
     <Text accessibilityRole="header" style={[ui.title, { fontSize: 24, marginTop: 3 }]}>{displayName}</Text>
     <Text style={[ui.muted, { lineHeight: 21, marginTop: 6 }]}>Moderation, member tools and quick links. Choose where to go next.</Text>
-    <SectionTitle subtitle="The current state of the app and the reports waiting for review.">Moderation</SectionTitle>
+    <SectionTitle subtitle="The current state of the app, reports waiting for review and account access.">Moderation</SectionTitle>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
       {administration.map(item => <AdminActionTile key={item.title} {...item} />)}
     </View>

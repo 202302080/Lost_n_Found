@@ -1,5 +1,5 @@
 import { Text, View } from 'react-native'
-import { casePriorityLabel, caseSourceLabel, caseStatusLabel } from '../../lib/admin'
+import { casePriorityLabel, caseSourceLabel, caseStatusLabel, restrictionLevelLabel } from '../../lib/admin'
 
 const tones = {
   green: { bg: '#e5ecd9', fg: '#205733' },
@@ -24,4 +24,17 @@ export function CasePriorityBadge({ priority }) {
 
 export function CaseSourceBadge({ source }) {
   return <Badge label={caseSourceLabel[source] || source || 'Case'} tone="green" />
+}
+
+export function AdminRoleBadge({ admin }) {
+  return admin ? <Badge label="Administrator" tone="green" /> : null
+}
+
+export function RestrictionBadge({ level }) {
+  if (!level || level === 'none') return null
+  return <Badge label={restrictionLevelLabel[level] || level} tone={level === 'suspended' ? 'red' : 'orange'} />
+}
+
+export function VerificationBadge({ verified }) {
+  return verified ? null : <Badge label="Unverified" tone="grey" />
 }

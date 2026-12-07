@@ -120,6 +120,7 @@ async function main() {
     await db.query('select public.admin_hide_content($1,$2)', [postCase.id, 'Hidden while the report is reviewed.'])
     await admin(db)
     assert.ok(await scalar(db, 'select hidden_at from public.posts where id=$1', [post]))
+    assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2', [ids.poster, 'content_hidden']), 1, 'the post owner must be notified when a post is hidden')
     await actor(db, ids.outsider)
     assert.equal((await db.query('select id from public.posts where id=$1', [post])).rows.length, 0)
     await actor(db, ids.poster)
@@ -133,8 +134,19 @@ async function main() {
     await db.query('select public.admin_restore_content($1,$2)', [postCase.id, 'The report did not break the rules.'])
     await admin(db)
     assert.equal(await scalar(db, 'select hidden_at from public.posts where id=$1', [post]), null)
+    assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2', [ids.poster, 'content_restored']), 1, 'the post owner must be notified when a post is restored')
     await actor(db, ids.outsider)
     assert.equal((await db.query('select id from public.posts where id=$1', [post])).rows.length, 1)
+
+    // A hidden initial response notifies its requester and links to the request.
+    await actor(db, ids.admin)
+    await db.query('select public.admin_hide_content($1,$2)', [caseId, 'Hiding the reported response for review.'])
+    await admin(db)
+    assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2 and claim_id=$3', [ids.requester, 'content_hidden', claim]), 1)
+    await actor(db, ids.admin)
+    await db.query('select public.admin_restore_content($1,$2)', [caseId, 'Restoring the response after review.'])
+    await admin(db)
+    assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2 and claim_id=$3', [ids.requester, 'content_restored', claim]), 1)
 
     // Appeals use the same queue but have no reportable content to hide.
     await actor(db, ids.requester)

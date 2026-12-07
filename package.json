@@ -11,6 +11,7 @@
     "test:safety": "node scripts/test-safety.cjs",
     "test:admin": "node scripts/test-admin.cjs",
     "test:admin-dashboard": "node scripts/test-admin-dashboard.cjs",
+    "test:admin-users": "node scripts/test-admin-users.cjs",
     "test:seeds": "node scripts/test-seeds.cjs"
   },
   "dependencies": {
