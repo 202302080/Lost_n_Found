@@ -1,5 +1,5 @@
 import { Text, View } from 'react-native'
-import { casePriorityLabel, caseSourceLabel, caseStatusLabel, restrictionLevelLabel } from '../../lib/admin'
+import { casePriorityLabel, caseSourceLabel, caseStatusLabel, claimStatusLabel, itemStatusLabel, itemTypeLabel, restrictionLevelLabel } from '../../lib/admin'
 
 const tones = {
   green: { bg: '#e5ecd9', fg: '#205733' },
@@ -37,4 +37,32 @@ export function RestrictionBadge({ level }) {
 
 export function VerificationBadge({ verified }) {
   return verified ? null : <Badge label="Unverified" tone="grey" />
+}
+
+export function ItemTypeBadge({ type }) {
+  return <Badge label={itemTypeLabel[type] || type || 'Item'} tone={type === 'found' ? 'green' : 'orange'} />
+}
+
+export function ItemStatusBadge({ status }) {
+  return <Badge label={itemStatusLabel[status] || status || 'Unknown'} tone={status === 'returned' ? 'grey' : 'green'} />
+}
+
+export function ClaimStatusBadge({ status }) {
+  const tone = status === 'accepted' || status === 'completed' ? 'green'
+    : status === 'pending' ? 'orange'
+      : status === 'rejected' ? 'red' : 'grey'
+  return <Badge label={claimStatusLabel[status] || status || 'Unknown'} tone={tone} />
+}
+
+export function HiddenBadge({ hidden }) {
+  return hidden ? <Badge label="Hidden" tone="red" /> : null
+}
+
+export function HiddenResponseBadge({ hidden }) {
+  return hidden ? <Badge label="Response hidden" tone="red" /> : null
+}
+
+export function ReportCountBadge({ count }) {
+  const value = Number(count) || 0
+  return value > 0 ? <Badge label={`${value} report${value === 1 ? '' : 's'}`} tone="red" /> : null
 }

@@ -48,11 +48,11 @@ Administrators use the same five tab routes as members, but the tab bar and each
 | 4 | Notifications | **Alerts** |
 | 5 | Profile | **Admin** (profile) |
 
-The Actions tab is an administrator-only hub for the dashboard, moderation queue, Users directory, member tools (`/create-post`, `/all-posts`, `/my-posts`, `/my-requests`, `/my-reports`) and the later-phase modules. Members never see the Actions tab and are redirected to Home if they open the route directly. Alerts keep the normal inbox and deep links, with All/Moderation/Requests filters. The Admin tab keeps the member account, security, preference, help and logout sections below the administrator-first entries. `AdminDashboard` and `ModerationQueue` are shared components with `full` and `tab` modes, so `/admin`, `/admin/moderation` and `/admin/case/[id]` remain valid deep-link targets.
+The Actions tab is an administrator-only hub for the dashboard, moderation queue, item and request directories, Users directory, member tools (`/create-post`, `/all-posts`, `/my-posts`, `/my-requests`, `/my-reports`) and the remaining later-phase modules. Members never see the Actions tab and are redirected to Home if they open the route directly. Alerts keep the normal inbox and deep links, with All/Moderation/Requests filters. The Admin tab keeps the member account, security, preference, help and logout sections below the administrator-first entries. `AdminDashboard` and `ModerationQueue` are shared components with `full` and `tab` modes, so `/admin`, `/admin/moderation` and `/admin/case/[id]` remain valid deep-link targets.
 
 ## What administrators can do
 
-The Overview tab and `/admin` open the administrator dashboard. It summarizes the app and links to the moderation queue, which combines:
+The Overview tab and `/admin` open the administrator dashboard. It summarizes the app and links to the moderation queue, the item and request directories, and the Users module. The moderation queue combines:
 
 - post reports (`post_reports`),
 - response and message reports (`chat_reports`),
@@ -74,7 +74,7 @@ The Overview tab and `/admin` open the administrator dashboard. It summarizes th
 - **Recent activity** – administrator audit entries merged with new accounts, item reports and requests, newest first.
 - **Breakdown** – posts by type and status, claims by status, and cases by status.
 
-The screen selects 7/30/90 days, renders simple `react-native-svg` line charts and bars, opens recent cases, and shows Users plus the later-phase tools (items and claims, notifications, reports, security, audit log) as cards; only the later-phase tools are disabled "Soon" cards. Tab mode keeps the greeting, range selector, key stats, pending-work callout, recovery, trend, recent reports and recent activity, and leaves the full breakdown and tool cards to `/admin`. The range affects trends and new-account counts; current totals always use the full tables. The dashboard only reads through the RPC, so non-administrators receive `Admin access required.` even if they reach the route.
+The screen selects 7/30/90 days, renders simple `react-native-svg` line charts and bars, opens recent cases, and shows Users, Items, Requests plus the later-phase tools (notifications, reports, security, audit log) as cards; only the later-phase tools are disabled "Soon" cards. Tab mode keeps the greeting, range selector, key stats, pending-work callout, recovery, trend, recent reports and recent activity, and leaves the full breakdown and tool cards to `/admin`. The range affects trends and new-account counts; current totals always use the full tables. The dashboard only reads through the RPC, so non-administrators receive `Admin access required.` even if they reach the route.
 
 ## Users and roles
 
@@ -114,6 +114,18 @@ Account restrictions use `private.account_restrictions`:
 
 Existing content is not deleted by a restriction. Restrictions can be lifted with a reason. Restriction and contact-detail access are audited.
 
+## Items and requests
+
+`/admin/items` searches every item, including hidden posts, by item text, description or owner name/email. It filters by type, active/returned/hidden/reported state and creation window, and pages 25 at a time with a stable total. Results show type, status, hidden state, report count, owner, date and request count.
+
+`/admin/items/[id]` shows the item content, photo gallery, owner and restriction level, request summaries, related reports and cases, counts and audit. Contact details are not part of the normal payload; “Show contact details” calls a separate RPC that writes `item_contact_viewed` to the audit log. Administrators can hide or restore the item with a reason. Hidden items stay visible to their owner and existing request participants.
+
+`/admin/requests` searches requests by item or participant name/email and filters by status, hidden opening response, reported state and creation window. `/admin/requests/[id]` shows the item, both participant accounts and restriction levels, the opening response, handover verification timestamps, message count, last activity, related cases and audit.
+
+Request detail deliberately does not expose claim message bodies. Administrators see only the count and last activity; report-specific message content remains available through the linked moderation case. The opening response is the only request text shown. When it is hidden, administrators can review the original from the evidence log while participants see the administrator placeholder.
+
+Standalone item and opening-response hide actions copy a snapshot to `private.moderation_evidence` with `case_id = null`, write the audit entry and rely on the existing notification triggers. Restore matches the protected content rather than only the original case, so the report case screen and the item/request screens can each restore content hidden by the other. Both actions keep the administrator reason internal.
+
 ## Database access
 
 Administrative tables live in the `private` schema and have no grants to `public`, `anon` or `authenticated`. The app reads and writes only through `security definer` RPCs. The main entry points are:
@@ -135,6 +147,15 @@ Administrative tables live in the `private` schema and have no grants to `public
 - `admin_get_user(p_user_id)`
 - `admin_grant_role(p_user_id)`
 - `admin_revoke_role(p_user_id)`
+- `admin_list_items(p_query, p_type, p_status, p_hidden, p_reported, p_from, p_offset, p_limit)`
+- `admin_get_item(p_post_id)`
+- `admin_get_item_contact(p_post_id)`
+- `admin_hide_item(p_post_id, p_reason)`
+- `admin_restore_item(p_post_id, p_reason)`
+- `admin_list_claims(p_query, p_status, p_hidden, p_reported, p_from, p_offset, p_limit)`
+- `admin_get_claim(p_claim_id)`
+- `admin_hide_claim_response(p_claim_id, p_reason)`
+- `admin_restore_claim_response(p_claim_id, p_reason)`
 - `list_my_reports(p_offset)`
 
 Legacy chat-report statuses and handover-appeal statuses stay in step with the case. The old `list_my_chat_reports` and `list_my_handover_reviews` RPCs remain for compatibility, but the app now uses `list_my_reports`.
@@ -153,6 +174,7 @@ npm run test:safety
 npm run test:admin
 npm run test:admin-dashboard
 npm run test:admin-users
+npm run test:admin-items
 ```
 
-`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration and owner notifications, contact audit, restrictions, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. `test:admin-users` checks account search, filters, paging, detail, grants, revocations, self-protection, restrictions, sessions, audit, and non-administrator rejection. None replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.
+`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration and owner notifications, contact audit, restrictions, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. `test:admin-users` checks account search, filters, paging, detail, grants, revocations, self-protection, restrictions, sessions, audit, and non-administrator rejection. `test:admin-items` checks item and request search, filters, paging, detail privacy, contact audit, evidence and owner notifications, and cross-screen restoration between the case and item/request screens. None replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.

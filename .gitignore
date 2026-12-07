@@ -46,3 +46,4 @@ yarn-error.*
 backend/uploads/
 
 system.plans/
+demo_images/

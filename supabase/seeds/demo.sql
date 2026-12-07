@@ -52,9 +52,10 @@ begin
 
     -- Recreate the profile if the app tables were dropped and rebuilt while
     -- the Auth users were preserved.
-    insert into public.profiles (id, first_name, last_name)
-    values (r.id, r.first_name, r.last_name)
-    on conflict (id) do nothing;
+    insert into public.profiles (id, first_name, last_name, avatar_path)
+    values (r.id, r.first_name, r.last_name, r.id::text || '/' || r.id::text || '.jpg')
+    on conflict (id) do update
+      set avatar_path = coalesce(public.profiles.avatar_path, excluded.avatar_path);
 
     insert into auth.identities (
       id, user_id, provider, provider_id, identity_data,
@@ -75,21 +76,21 @@ begin
 end $$;
 
 -- 2. Posts: 7 found and 6 lost. One found post is already returned.
-insert into public.posts (id, user_id, type, item, contact, messenger, location, description, status)
+insert into public.posts (id, user_id, type, item, contact, messenger, location, description, status, image_paths)
 values
-  ('e0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', 'found', 'Black wallet', '09170000001', 'Maria Santos', 'Library lobby', 'Found a black wallet near the library entrance. Message me with the details to claim.', 'active'),
-  ('e0000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000003', 'found', 'Blue umbrella', '09170000003', 'Ana Reyes', 'Cafeteria', 'Found a blue umbrella at the cafeteria after lunch. Describe the handle to claim.', 'active'),
-  ('e0000000-0000-4000-8000-000000000003', 'd0000000-0000-4000-8000-000000000004', 'found', 'Scientific calculator', '09170000004', 'Carlo Mendoza', 'Engineering Building', 'Found a scientific calculator in Room 204. Tell me the brand and name on it.', 'active'),
-  ('e0000000-0000-4000-8000-000000000004', 'd0000000-0000-4000-8000-000000000005', 'found', 'Student ID', '09170000005', 'Liza Navarro', 'Administration Building', 'Found a student ID near the registrar. Message me with the name and student number.', 'active'),
-  ('e0000000-0000-4000-8000-000000000005', 'd0000000-0000-4000-8000-000000000007', 'found', 'White earphones', '09170000007', 'Bea Villanueva', 'Gym', 'Found white earphones near the bleachers after PE class.', 'active'),
-  ('e0000000-0000-4000-8000-000000000006', 'd0000000-0000-4000-8000-000000000008', 'found', 'Blue water bottle', '09170000008', 'Miguel Torres', 'Science Building', 'Found a dark blue water bottle with stickers on the lid.', 'active'),
-  ('e0000000-0000-4000-8000-000000000007', 'd0000000-0000-4000-8000-000000000005', 'found', 'ID lace', '09170000005', 'Liza Navarro', 'Student Center', 'Found a maroon ID lace near the student center.', 'returned'),
-  ('e0000000-0000-4000-8000-000000000008', 'd0000000-0000-4000-8000-000000000002', 'lost', 'Phone', '09170000002', 'Jose Dela Cruz', 'Gym', 'Lost my phone after PE class. It has a black case and a cracked screen protector.', 'active'),
-  ('e0000000-0000-4000-8000-000000000009', 'd0000000-0000-4000-8000-000000000006', 'lost', 'Gray backpack', '09170000006', 'Paolo Garcia', 'Cafeteria', 'Lost my gray backpack with a laptop inside. Please message if you saw it.', 'active'),
-  ('e0000000-0000-4000-8000-000000000010', 'd0000000-0000-4000-8000-000000000001', 'lost', 'Green notebook', '09170000001', 'Maria Santos', 'Library', 'Lost my green notebook with class notes. It has my name on the first page.', 'active'),
-  ('e0000000-0000-4000-8000-000000000011', 'd0000000-0000-4000-8000-000000000003', 'lost', 'Navy jacket', '09170000003', 'Ana Reyes', 'Engineering Building', 'Lost my navy blue jacket in the lecture hall. It has a small tear on the sleeve.', 'active'),
-  ('e0000000-0000-4000-8000-000000000012', 'd0000000-0000-4000-8000-000000000004', 'lost', 'USB flash drive', '09170000004', 'Carlo Mendoza', 'Computer Laboratory', 'Lost a silver USB flash drive with a red lanyard.', 'active'),
-  ('e0000000-0000-4000-8000-000000000013', 'd0000000-0000-4000-8000-000000000005', 'lost', 'Eyeglasses', '09170000005', 'Liza Navarro', 'Student Center', 'Lost my black-framed eyeglasses in a clear case.', 'active')
+  ('e0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', 'found', 'Black wallet', '09170000001', 'Maria Santos', 'Library lobby', 'Found a black wallet near the library entrance. Message me with the details to claim.', 'active', array['d0000000-0000-4000-8000-000000000001/e0000000-0000-4000-8000-000000000001.png']),
+  ('e0000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000003', 'found', 'Blue umbrella', '09170000003', 'Ana Reyes', 'Cafeteria', 'Found a blue umbrella at the cafeteria after lunch. Describe the handle to claim.', 'active', array['d0000000-0000-4000-8000-000000000003/e0000000-0000-4000-8000-000000000002.png']),
+  ('e0000000-0000-4000-8000-000000000003', 'd0000000-0000-4000-8000-000000000004', 'found', 'Scientific calculator', '09170000004', 'Carlo Mendoza', 'Engineering Building', 'Found a scientific calculator in Room 204. Tell me the brand and name on it.', 'active', array[]::text[]),
+  ('e0000000-0000-4000-8000-000000000004', 'd0000000-0000-4000-8000-000000000005', 'found', 'Student ID', '09170000005', 'Liza Navarro', 'Administration Building', 'Found a student ID near the registrar. Message me with the name and student number.', 'active', array[]::text[]),
+  ('e0000000-0000-4000-8000-000000000005', 'd0000000-0000-4000-8000-000000000007', 'found', 'White earphones', '09170000007', 'Bea Villanueva', 'Gym', 'Found white earphones near the bleachers after PE class.', 'active', array['d0000000-0000-4000-8000-000000000007/e0000000-0000-4000-8000-000000000005.png']),
+  ('e0000000-0000-4000-8000-000000000006', 'd0000000-0000-4000-8000-000000000008', 'found', 'Blue water bottle', '09170000008', 'Miguel Torres', 'Science Building', 'Found a dark blue water bottle with stickers on the lid.', 'active', array['d0000000-0000-4000-8000-000000000008/e0000000-0000-4000-8000-000000000006.png']),
+  ('e0000000-0000-4000-8000-000000000007', 'd0000000-0000-4000-8000-000000000005', 'found', 'ID lace', '09170000005', 'Liza Navarro', 'Student Center', 'Found a maroon ID lace near the student center.', 'returned', array[]::text[]),
+  ('e0000000-0000-4000-8000-000000000008', 'd0000000-0000-4000-8000-000000000002', 'lost', 'Phone', '09170000002', 'Jose Dela Cruz', 'Gym', 'Lost my phone after PE class. It has a black case and a cracked screen protector.', 'active', array['d0000000-0000-4000-8000-000000000002/e0000000-0000-4000-8000-000000000008.png']),
+  ('e0000000-0000-4000-8000-000000000009', 'd0000000-0000-4000-8000-000000000006', 'lost', 'Gray backpack', '09170000006', 'Paolo Garcia', 'Cafeteria', 'Lost my gray backpack with a laptop inside. Please message if you saw it.', 'active', array['d0000000-0000-4000-8000-000000000006/e0000000-0000-4000-8000-000000000009.png']),
+  ('e0000000-0000-4000-8000-000000000010', 'd0000000-0000-4000-8000-000000000001', 'lost', 'Green notebook', '09170000001', 'Maria Santos', 'Library', 'Lost my green notebook with class notes. It has my name on the first page.', 'active', array['d0000000-0000-4000-8000-000000000001/e0000000-0000-4000-8000-000000000010.png']),
+  ('e0000000-0000-4000-8000-000000000011', 'd0000000-0000-4000-8000-000000000003', 'lost', 'Navy jacket', '09170000003', 'Ana Reyes', 'Engineering Building', 'Lost my navy blue jacket in the lecture hall. It has a small tear on the sleeve.', 'active', array['d0000000-0000-4000-8000-000000000003/e0000000-0000-4000-8000-000000000011.png']),
+  ('e0000000-0000-4000-8000-000000000012', 'd0000000-0000-4000-8000-000000000004', 'lost', 'USB flash drive', '09170000004', 'Carlo Mendoza', 'Computer Laboratory', 'Lost a silver USB flash drive with a red lanyard.', 'active', array['d0000000-0000-4000-8000-000000000004/e0000000-0000-4000-8000-000000000012.png']),
+  ('e0000000-0000-4000-8000-000000000013', 'd0000000-0000-4000-8000-000000000005', 'lost', 'Eyeglasses', '09170000005', 'Liza Navarro', 'Student Center', 'Lost my black-framed eyeglasses in a clear case.', 'active', array['d0000000-0000-4000-8000-000000000005/e0000000-0000-4000-8000-000000000013.png'])
 on conflict (id) do nothing;
 
 -- 3. Requests: 3 pending, 2 accepted, 1 completed and 1 cancelled.
@@ -221,6 +222,20 @@ begin
       ('a3000000-0000-4000-8000-000000000002', v_case_in_review, v_admin,
        'Thanks for your report. We are reviewing this and will follow up here.', 'reporter')
     on conflict (id) do nothing;
+
+    if not exists (
+      select 1 from private.admin_audit_log
+      where case_id = v_case_in_review and action = 'case_updated'
+    ) then
+      insert into private.admin_audit_log (actor_id, action, entity_type, entity_id, case_id, detail, created_at)
+      values
+        (v_admin, 'case_updated', 'moderation_case', v_case_in_review, v_case_in_review,
+         jsonb_build_object('status', 'in_review', 'priority', 'high', 'demo', true), now() - interval '2 hours'),
+        (v_admin, 'note_added', 'moderation_case', v_case_in_review, v_case_in_review,
+         jsonb_build_object('visibility', 'internal', 'demo', true), now() - interval '90 minutes'),
+        (v_admin, 'reporter_replied', 'moderation_case', v_case_in_review, v_case_in_review,
+         jsonb_build_object('visibility', 'reporter', 'demo', true), now() - interval '1 hour');
+    end if;
   end if;
 
   if v_case_resolved is not null then
@@ -238,6 +253,18 @@ begin
       ('a3000000-0000-4000-8000-000000000003', v_case_resolved, v_admin,
        'We reviewed this report and did not find a policy violation.', 'reporter')
     on conflict (id) do nothing;
+
+    if not exists (
+      select 1 from private.admin_audit_log
+      where case_id = v_case_resolved and action = 'case_updated'
+    ) then
+      insert into private.admin_audit_log (actor_id, action, entity_type, entity_id, case_id, detail, created_at)
+      values
+        (v_admin, 'case_updated', 'moderation_case', v_case_resolved, v_case_resolved,
+         jsonb_build_object('status', 'resolved', 'outcome', 'no_action', 'demo', true), now() - interval '30 minutes'),
+        (v_admin, 'reporter_replied', 'moderation_case', v_case_resolved, v_case_resolved,
+         jsonb_build_object('visibility', 'reporter', 'demo', true), now() - interval '25 minutes');
+    end if;
   end if;
 end $$;
 

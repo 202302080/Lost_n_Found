@@ -34,7 +34,9 @@ where case_id in (
   select id from private.moderation_cases
   where reporter_id in (select id from demo_user_ids)
      or reported_user_id in (select id from demo_user_ids)
-);
+)
+   or entity_id in (select id from demo_user_ids)
+   or detail ->> 'demo' = 'true';
 
 delete from private.moderation_evidence
 where case_id in (

@@ -206,11 +206,12 @@ export default function AdminDashboard({ mode = 'full' }) {
   const tools = [
     { icon: 'shield-checkmark-outline', title: 'Moderation', subtitle: 'Review reports, appeals and account restrictions.', onPress: () => router.push('/(dashboard)/admin/moderation') },
     { icon: 'people-outline', title: 'Users', subtitle: 'Accounts, roles and access.', onPress: () => router.push('/(dashboard)/admin/users') },
-    { icon: 'cube-outline', title: 'Items and claims', subtitle: 'Reports, categories and claim verification.', badge: 'Soon' },
+    { icon: 'cube-outline', title: 'Items', subtitle: 'Search and moderate item reports.', onPress: () => router.push('/(dashboard)/admin/items') },
+    { icon: 'swap-horizontal-outline', title: 'Requests', subtitle: 'Review requests and initial responses.', onPress: () => router.push('/(dashboard)/admin/requests') },
     { icon: 'notifications-outline', title: 'Notifications', subtitle: 'Announcements and delivery status.', badge: 'Soon' },
     { icon: 'bar-chart-outline', title: 'Reports', subtitle: 'Summaries, exports and trends.', badge: 'Soon' },
     { icon: 'lock-closed-outline', title: 'Security', subtitle: 'Sessions, logins and suspicious activity.', badge: 'Soon' },
-    { icon: 'list-outline', title: 'Audit log', subtitle: 'Every administrative action.', badge: 'Soon' },
+    { icon: 'list-outline', title: 'Audit log', subtitle: 'Every administrative action.', onPress: () => router.push('/(dashboard)/admin/audit') },
   ]
 
   return <ScrollView style={ui.page} contentContainerStyle={[ui.content, { paddingTop: compact ? 18 : 0, paddingBottom: Math.max(insets.bottom, 24), flexGrow: 1 }, L.contentStyle]}>
@@ -303,7 +304,7 @@ export default function AdminDashboard({ mode = 'full' }) {
         </View>
 
         {compact ? <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/admin')} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Open full administration</Text></TouchableOpacity> : <>
-          <SectionTitle subtitle="Moderation and accounts are available now. The remaining tools arrive in later phases.">Administrator tools</SectionTitle>
+          <SectionTitle subtitle="Moderation, items, requests and accounts are available now. The remaining tools arrive in later phases.">Administrator tools</SectionTitle>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             {tools.map(tool => <AdminActionTile key={tool.title} {...tool} />)}
           </View>
