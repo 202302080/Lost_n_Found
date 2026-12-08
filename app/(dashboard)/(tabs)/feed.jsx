@@ -1,11 +1,11 @@
 import { errorMessage } from '../../../lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FlatList, Keyboard, Pressable, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, FlatList, Image, Keyboard, Pressable, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
-import { C, EmptyState, PostRow, ui } from '../../../components/AppUI'
-import { PageHeader } from '../../../components/AccountUI'
+import { Badge, C, EmptyState, PostRow, ui } from '../../../components/AppUI'
+import { Avatar, PageHeader } from '../../../components/AccountUI'
 import MapSheet from '../../../components/MapSheet'
 import SheetFormScrollView from '../../../components/SheetFormScrollView'
 import { FadeIn, PostListSkeleton } from '../../../components/MotionUI'
@@ -20,11 +20,18 @@ import { useNotifications } from '../../../contexts/NotificationsContext'
 import { useTabletLayout } from '../../../lib/tabletLayout'
 
 const PAGE_SIZE = 20
+function FeedCard({ post, onPress }) {
+  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${post.type} item: ${post.item}. Open post details`} onPress={onPress} style={[ui.card, { padding: 0, overflow: 'hidden', marginBottom: 16 }]}>
+    <View style={[ui.row, { padding: 14, gap: 10 }]}><Avatar uri={post.avatar} size={40} /><View style={{ flex: 1 }}><Text style={{ color: C.text, fontWeight: '700' }}>{post.user}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>{new Date(post.created_at).toLocaleDateString()}</Text></View><Badge label={post.type} type={post.type} /></View>
+    {post.imageUrl ? <Image source={{ uri: post.imageUrl }} style={{ width: '100%', aspectRatio: 1.25, backgroundColor: C.group }} resizeMode="cover" /> : <View style={{ minHeight: 120, backgroundColor: C.group, justifyContent: 'center', alignItems: 'center' }}><Ionicons name="image-outline" size={32} color={C.muted} /><Text style={[ui.muted, { marginTop: 6 }]}>No photo provided</Text></View>}
+    <View style={{ padding: 14 }}><View style={[ui.row, { gap: 8, alignItems: 'flex-start' }]}><Text style={[ui.heading, { flex: 1, fontSize: 17 }]}>{post.item}</Text><Badge label={post.status || 'active'} type={post.status} /></View>{!!post.description && <Text numberOfLines={3} style={{ color: C.text, lineHeight: 21, marginTop: 7 }}>{post.description}</Text>}<View style={[ui.row, { gap: 5, marginTop: 10 }]}><Ionicons name="location-outline" size={16} color={C.muted} /><Text numberOfLines={1} style={[ui.muted, { flex: 1, fontSize: 13 }]}>{post.location}</Text></View><Text style={{ color: C.green, fontWeight: '700', marginTop: 12 }}>View post</Text></View>
+  </TouchableOpacity>
+}
+
 export function FeedScreen({ allPosts = false }) {
   const router = useRouter(); const params = useLocalSearchParams(); const { postsVersion } = useUser()
   const { unread, refresh: refreshNotifications } = useNotifications()
   const [posts, setPosts] = useState([]); const [type, setType] = useState(allPosts && ['all', 'lost', 'found'].includes(params.type) ? params.type : 'all'); const [status, setStatus] = useState(allPosts && ['active', 'returned', 'all'].includes(params.status) ? params.status : 'active')
-  const [recentLimit, setRecentLimit] = useState(0)
   const [statusOpen, setStatusOpen] = useState(false)
   const [draftType, setDraftType] = useState('all')
   const [draftStatus, setDraftStatus] = useState('active')
@@ -33,7 +40,8 @@ export function FeedScreen({ allPosts = false }) {
   const [dateError, setDateError] = useState('')
   // Tablets: a wider page with posts in a grid (2 columns in portrait, 3 in
   // landscape). Phones keep the single-column list.
-  const { tablet, wide, columns, gap: gridGap, cellWidth, contentStyle } = useTabletLayout()
+  const { tablet, wide, columns: gridColumns, gap: gridGap, cellWidth, contentStyle } = useTabletLayout()
+  const columns = allPosts ? gridColumns : 1
   function openStatus() {
     Keyboard.dismiss()
     setDraftType(type)
@@ -58,10 +66,10 @@ export function FeedScreen({ allPosts = false }) {
     })
   }, [allPosts, params.type, params.status, params.search, params.startDate, params.startTime, params.endDate, params.endTime, params.from, params.before])
   const hasFilters = Boolean(search.trim()) || type !== 'all' || status !== 'active' || Boolean(dateRange.from || dateRange.before)
-  const showingAll = allPosts
   const searchPending = search !== query
-  const visiblePosts = searchPending ? [] : showingAll ? posts : posts.slice(0, recentLimit)
+  const visiblePosts = searchPending ? [] : posts
   const requestId = useRef(0)
+  const pendingPage = useRef(false)
   const searchTimer = useRef(null)
   useEffect(() => {
     searchTimer.current = setTimeout(() => setQuery(search), 350)
@@ -77,18 +85,19 @@ export function FeedScreen({ allPosts = false }) {
     setDateRange({ startDate: '', startTime: '', endDate: '', endTime: '', from: null, before: null })
   }
   const load = useCallback(async (next = 0) => {
+    if (next > 0 && pendingPage.current) return
+    pendingPage.current = true
     const request = ++requestId.current; setLoading(true); setError('')
     try {
-      const result = await listPosts({ type: type === 'all' ? undefined : type, status: status === 'all' ? undefined : status, search: query, from: dateRange.from, before: dateRange.before, page: next, pageSize: PAGE_SIZE, includeCount: !allPosts && next === 0 })
+      const result = await listPosts({ type: type === 'all' ? undefined : type, status: status === 'all' ? undefined : status, search: query, from: dateRange.from, before: dateRange.before, page: next, pageSize: PAGE_SIZE })
       if (request !== requestId.current) return
       const rows = Array.isArray(result) ? result : result.posts
-      if (!allPosts && next === 0) setRecentLimit(Math.ceil((result.count || 0) * 0.3))
       setPosts(prev => next ? [...prev, ...rows] : rows); setPage(next); setMore(rows.length === PAGE_SIZE)
     }
-    catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load posts. Please try again.')) } finally { if (request === requestId.current) setLoading(false) }
+    catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load posts. Please try again.')) } finally { if (request === requestId.current) { pendingPage.current = false; setLoading(false) } }
   }, [allPosts, type, status, query, dateRange.from, dateRange.before])
   useFocusEffect(useCallback(() => { load(0); refreshNotifications() }, [load, postsVersion, refreshNotifications]))
-  return <View style={ui.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: tablet ? 20 : 18, flexGrow: 1 }, contentStyle]} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
+  return <View style={ui.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: tablet ? 20 : 18, flexGrow: 1 }, allPosts ? contentStyle : { maxWidth: 620 }]} onEndReached={() => { if (!allPosts && !loading && !error && !searchPending && more && posts.length) load(page + 1) }} onEndReachedThreshold={0.5} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
     ListHeaderComponent={<>
       {allPosts ? <PageHeader title="All posts" onBack={() => router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')} /> : <View style={[ui.row, { marginBottom: 16, gap: 12, minHeight: 48 }]}>
         <Text accessibilityRole="header" style={[ui.title, { flex: 1 }]}>Lost &amp; Found</Text>
@@ -96,13 +105,13 @@ export function FeedScreen({ allPosts = false }) {
       </View>}
       <View style={wide ? [ui.row, { gap: 14, marginBottom: 20 }] : null}><View style={[ui.row, { gap: 10, marginBottom: wide ? 0 : 12 }, wide && { flex: 1, minWidth: 0 }]}><View style={[ui.row, ui.input, { flex: 1, minWidth: 0, backgroundColor: C.card, borderColor: C.line, borderRadius: 12 }]}><Ionicons name="search" size={19} color={C.muted} /><TextInput value={search} onChangeText={setSearch} placeholder="Search items" placeholderTextColor={C.muted} accessibilityLabel="Search lost and found items" style={{ flex: 1, minWidth: 0, marginLeft: 10, padding: 0, color: C.text, fontSize: 15 }} /></View><TouchableOpacity onPress={openStatus} style={[ui.input, { width: 48, height: 48, padding: 0, borderRadius: 12, borderColor: hasFilters ? C.green : C.line, backgroundColor: hasFilters ? C.sage : C.card, alignItems: 'center', justifyContent: 'center' }]} accessibilityRole="button" accessibilityLabel={`Open filters. Type: ${type}, status: ${status}`} accessibilityState={{ expanded: statusOpen }}><MaterialCommunityIcons name="tune-variant" size={21} color={hasFilters ? C.green : C.text} /></TouchableOpacity></View>
       <PostTypeFilter value={type} onChange={setType} style={[{ marginBottom: wide ? 0 : 20 }, wide && { width: 380 }]} /></View>
-      <View style={[ui.row, { justifyContent: 'space-between', gap: 12, marginBottom: 12 }]}><Text accessibilityRole="header" style={[ui.heading, { color: C.text, fontSize: 16, flexShrink: 1 }]}>{allPosts ? 'Browse posts' : 'Recent posts'}</Text>{!showingAll && posts.length > 0 && <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(dashboard)/all-posts', params: { type, status, search, startDate: dateRange.startDate, startTime: dateRange.startTime, endDate: dateRange.endDate, endTime: dateRange.endTime, from: dateRange.from || '', before: dateRange.before || '' } })} hitSlop={8} style={{ paddingVertical: 6 }}><Text style={{ color: C.green, fontWeight: '600', fontSize: 14 }}>View all</Text></TouchableOpacity>}</View>
+      {allPosts && <Text accessibilityRole="header" style={[ui.heading, { color: C.text, fontSize: 16, marginBottom: 12 }]}>Browse posts</Text>}
       {!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => load()} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: '600' }}>Try again</Text></TouchableOpacity></View>}
     </>}
-    renderItem={({ item }) => { const row = <FadeIn><PostRow post={item} onPress={() => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } })} /></FadeIn>; return columns > 1 ? <View style={{ width: cellWidth }}>{row}</View> : row }}
+    renderItem={({ item }) => { const onPress = () => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } }); const row = <FadeIn>{allPosts ? <PostRow post={item} onPress={onPress} /> : <FeedCard post={item} onPress={onPress} />}</FadeIn>; return columns > 1 ? <View style={{ width: cellWidth }}>{row}</View> : row }}
     ListEmptyComponent={searchPending || (loading && !posts.length) ? <PostListSkeleton count={allPosts ? 4 : 3} columns={columns} /> : !error ? <EmptyState icon={hasFilters ? 'search-outline' : 'file-tray-outline'} title={hasFilters ? 'No matching posts' : 'No active posts yet'} description={hasFilters ? 'Try a different search or filter.' : 'Lost and found posts will appear here.'} actionLabel={hasFilters ? 'Clear filters' : 'Create a post'} onAction={() => { if (hasFilters) clearFilters(); else router.navigate('/(dashboard)/create') }} /> : null}
     ListEmptyComponentStyle={{ flexGrow: 1 }}
-    ListFooterComponent={!searchPending && more && posts.length && (showingAll || posts.length < recentLimit) ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading…' : 'Load more'}</Text></TouchableOpacity> : null} /></KeyboardAvoidingView>
+    ListFooterComponent={!searchPending && more && posts.length ? allPosts ? <TouchableOpacity accessibilityRole="button" disabled={loading} style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading ? <ActivityIndicator accessibilityLabel="Loading more posts" color={C.green} style={{ marginVertical: 18 }} /> : error ? <TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>Retry loading more</Text></TouchableOpacity> : null : null} /></KeyboardAvoidingView>
     <MapSheet visible={statusOpen} onClose={() => setStatusOpen(false)} title="Filters" keyboardAware footer={<TouchableOpacity style={ui.button} accessibilityRole="button" onPress={() => { try { const from = postDateBound(draftRange.startDate, draftRange.startTime); const before = postDateBound(draftRange.endDate, draftRange.endTime, true); if (from && before && from >= before) throw new Error('The start must be before the end.'); setType(draftType); setStatus(draftStatus); setDateRange({ ...draftRange, from, before }); setStatusOpen(false) } catch (e) { setDateError(e.message) } }}><Text style={ui.buttonText}>Apply filters</Text></TouchableOpacity>}>
       <SheetFormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }}>
         <TouchableOpacity accessibilityRole="button" onPress={() => { setDraftType('all'); setDraftStatus('active'); setDraftRange({ startDate: '', startTime: '', endDate: '', endTime: '' }); setDateError('') }} style={{ alignSelf: 'flex-end', paddingVertical: 8 }}><Text style={{ color: C.green, fontWeight: '600' }}>Reset</Text></TouchableOpacity>
