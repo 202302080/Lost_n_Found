@@ -15,7 +15,12 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
-      }
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.karlix.LostnFound"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -48,6 +53,17 @@
           "backgroundColor": "#185421"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "1b733b87-a437-41f3-b5bb-c67c4de717ad"
+      }
+    },
+    "owner": "karlix"
   }
 }
