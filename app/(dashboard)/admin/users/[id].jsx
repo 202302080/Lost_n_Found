@@ -39,6 +39,7 @@ function ChoiceRow({ label, value, onChange, options }) {
 
 const SHEETS = {
   restrict: { title: 'Restrict account', label: 'Reason for restriction', placeholder: 'Explain the restriction for the internal audit log.', submitLabel: 'Apply restriction' },
+  revoke_session: { title: 'Sign out sessions', label: 'Reason for signing out', placeholder: 'Explain why the session must be signed out.', submitLabel: 'Sign out sessions' },
   lift: { title: 'Lift restriction', label: 'Reason for lifting', placeholder: 'Explain why this restriction is being lifted.', submitLabel: 'Lift restriction' },
 }
 
@@ -49,7 +50,7 @@ export default function AdminUser() {
   const [payload, setPayload] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState('')
   const [avatar, setAvatar] = useState(null)
   const [confirm, setConfirm] = useState(''); const [actionBusy, setActionBusy] = useState(false)
-  const [sheet, setSheet] = useState(''); const [sheetError, setSheetError] = useState(''); const [restrictionKind, setRestrictionKind] = useState('warning'); const [restrictionEnd, setRestrictionEnd] = useState({ date: '', time: '' }); const [liftTarget, setLiftTarget] = useState(null)
+  const [sessionTarget, setSessionTarget] = useState(null); const [sheet, setSheet] = useState(''); const [sheetError, setSheetError] = useState(''); const [restrictionKind, setRestrictionKind] = useState('warning'); const [restrictionEnd, setRestrictionEnd] = useState({ date: '', time: '' }); const [liftTarget, setLiftTarget] = useState(null)
 
   const load = useCallback(async () => {
     if (!isAdmin || !id) return
@@ -86,11 +87,13 @@ export default function AdminUser() {
     setActionBusy(true); setSheetError('')
     try {
       const endsAt = sheet === 'restrict' && restrictionKind === 'limited' ? restrictionEndIso(restrictionEnd) : null
-      const { error: err } = sheet === 'restrict'
+      const { error: err } = sheet === 'revoke_session'
+        ? await supabase.rpc('admin_revoke_sessions', { p_user_id: id, p_session_id: sessionTarget, p_reason: text })
+        : sheet === 'restrict'
         ? await supabase.rpc('admin_restrict_account', { p_user_id: id, p_kind: restrictionKind, p_reason: text, p_ends_at: endsAt })
         : await supabase.rpc('admin_lift_restriction', { p_restriction_id: liftTarget?.id, p_reason: text })
       if (err) throw err
-      toast(sheet === 'restrict' ? 'Account restricted.' : 'Restriction lifted.')
+      toast(sheet === 'revoke_session' ? 'Sessions signed out.' : sheet === 'restrict' ? 'Account restricted.' : 'Restriction lifted.')
       setSheet(''); setLiftTarget(null); setRestrictionEnd({ date: '', time: '' }); await load()
     } catch (e) { setSheetError(errorMessage(e, 'Could not update the restriction.')) }
     finally { setActionBusy(false) }
@@ -176,11 +179,13 @@ export default function AdminUser() {
             </TouchableOpacity>)}
           </Section>}
 
-          {(payload.sessions || []).length > 0 && <Section title="Recent sessions" subtitle="Active sessions on this account. Sign-out controls stay on the account owner's device.">
+          {(payload.sessions || []).length > 0 && <Section title="Recent sessions" subtitle="Sessions may retain access until their access tokens expire.">
             {payload.sessions.map(item => <View key={item.id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
               <Text style={{ color: C.text, fontWeight: '600' }} numberOfLines={1}>{item.user_agent || 'Unknown device'}</Text>
-              <Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>Last active {item.updated_at ? new Date(item.updated_at).toLocaleString() : 'unknown'}{item.not_after ? ` · Expires ${new Date(item.not_after).toLocaleDateString()}` : ''}</Text>
+              <Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>Updated {item.updated_at ? new Date(item.updated_at).toLocaleString() : 'unknown'}{item.not_after ? ` · Expires ${new Date(item.not_after).toLocaleDateString()}` : ''}</Text>
+              {user?.id !== id && <TouchableOpacity accessibilityRole="button" onPress={() => { setSessionTarget(item.id); setSheetError(''); setSheet('revoke_session') }} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Sign out session</Text></TouchableOpacity>}
             </View>)}
+            {user?.id !== id && <TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginTop: 12 }]} onPress={() => { setSessionTarget(null); setSheetError(''); setSheet('revoke_session') }}><Text style={{ color: C.green, fontWeight: '700' }}>Sign out all sessions</Text></TouchableOpacity>}
           </Section>}
 
           <Section title="Audit history" subtitle="Administrator actions on this account and its cases.">
@@ -207,7 +212,7 @@ export default function AdminUser() {
       </View>
     </Modal>
 
-    {!!sheet && SHEETS[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) { setSheet(''); setLiftTarget(null); setRestrictionEnd({ date: '', time: '' }) } }} title={SHEETS[sheet].title} label={SHEETS[sheet].label} placeholder={SHEETS[sheet].placeholder} submitLabel={SHEETS[sheet].submitLabel} busy={actionBusy} error={sheetError} onSubmit={runSheet} hint={sheet === 'restrict' ? 'Warnings notify the account but do not limit it. Limited accounts can browse but cannot create requests, messages or reports. Leave the end date blank for no automatic expiry.' : undefined}>
+    {!!sheet && SHEETS[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) { setSheet(''); setLiftTarget(null); setRestrictionEnd({ date: '', time: '' }) } }} title={SHEETS[sheet].title} label={SHEETS[sheet].label} placeholder={SHEETS[sheet].placeholder} submitLabel={SHEETS[sheet].submitLabel} busy={actionBusy} error={sheetError} onSubmit={runSheet} hint={sheet === 'revoke_session' ? 'Existing access tokens may remain valid until they expire. The user can sign in again unless their account is restricted.' : sheet === 'restrict' ? 'Warnings notify the account but do not limit it. Limited accounts can browse but cannot create requests, messages or reports. Leave the end date blank for no automatic expiry.' : undefined}>
       {sheet === 'restrict' && <>
         <ChoiceRow label="RESTRICTION TYPE" value={restrictionKind} onChange={setRestrictionKind} options={RESTRICTION_KINDS.map(value => ({ value, label: restrictionKindLabel[value] }))} />
         {restrictionKind === 'limited' && <FilterDateField label="End date (optional)" date={restrictionEnd.date} time={restrictionEnd.time} onChange={setRestrictionEnd} />}

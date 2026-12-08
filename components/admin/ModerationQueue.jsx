@@ -9,6 +9,7 @@ import { C, ui } from '../AppUI'
 import { PostListSkeleton } from '../MotionUI'
 import { useIsAdmin } from '../../hooks/useIsAdmin'
 import { CASE_SOURCES, CASE_STATUSES, caseSourceLabel, caseStatusLabel } from '../../lib/admin'
+import { REPORT_CATEGORIES, reportCategoryLabel } from '../../lib/reportCategories'
 import { errorMessage } from '../../lib/errors'
 import { useTabletLayout } from '../../lib/tabletLayout'
 import { supabase } from '../../lib/supabase'
@@ -29,16 +30,16 @@ export default function ModerationQueue({ mode = 'full' }) {
   const router = useRouter(); const insets = useSafeAreaInsets(); const L = useTabletLayout({ maxWidth: 868 })
   const { isAdmin, loading: adminLoading, error: adminError, refresh: refreshAdmin } = useIsAdmin()
   const [items, setItems] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(false)
-  const [status, setStatus] = useState(''); const [source, setSource] = useState('')
+  const [status, setStatus] = useState(''); const [source, setSource] = useState(''); const [category, setCategory] = useState('')
   const revision = useRef(0)
   const load = useCallback(async (next = 0) => {
     if (!isAdmin) return
     const request = ++revision.current
     setLoading(true); setError('')
     try {
-      const { data, error: err } = await supabase.rpc('admin_list_cases', {
+      const { data, error: err } = await supabase.rpc('admin_list_cases_by_category', {
         p_status: status || null, p_source: source || null, p_priority: null,
-        p_offset: next * PAGE_SIZE, p_limit: PAGE_SIZE,
+        p_offset: next * PAGE_SIZE, p_limit: PAGE_SIZE, p_category: category || null,
       })
       if (err) throw err
       if (request !== revision.current) return
@@ -46,7 +47,7 @@ export default function ModerationQueue({ mode = 'full' }) {
       setPage(next); setMore((data || []).length === PAGE_SIZE)
     } catch (e) { if (request === revision.current) setError(errorMessage(e, 'Could not load the moderation queue. Please try again.')) }
     finally { if (request === revision.current) setLoading(false) }
-  }, [isAdmin, status, source])
+  }, [isAdmin, status, source, category])
   useFocusEffect(useCallback(() => {
     if (!adminLoading && isAdmin) load(0)
     return () => { revision.current++ }
@@ -63,6 +64,7 @@ export default function ModerationQueue({ mode = 'full' }) {
       </>}
       <FilterRow label="STATUS" value={status} onChange={setStatus} allLabel="All statuses" options={CASE_STATUSES.map(value => ({ value, label: caseStatusLabel[value] }))} />
       <FilterRow label="SOURCE" value={source} onChange={setSource} allLabel="All sources" options={CASE_SOURCES.map(value => ({ value, label: caseSourceLabel[value] }))} />
+      <FilterRow label="CATEGORY" value={category} onChange={setCategory} allLabel="All categories" options={[...REPORT_CATEGORIES, { value: 'unspecified', label: 'Not specified' }]} />
       {!!adminError && <Text style={ui.error} accessibilityLiveRegion="polite">{adminError}</Text>}
       {denied && <View style={[ui.card, { padding: 18, marginTop: 8 }]}><View style={[ui.row, { gap: 10, alignItems: 'flex-start' }]}><Ionicons name="shield-checkmark-outline" size={24} color={C.green} /><View style={{ flex: 1 }}><Text style={ui.heading}>Administrator access required</Text><Text style={[ui.muted, { lineHeight: 21, marginTop: 6 }]}>This account is not on the administrator list. Ask a project owner to add it with the Supabase SQL editor.</Text></View></View><TouchableOpacity accessibilityRole="button" onPress={refreshAdmin} style={[ui.outline, { marginTop: 14 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Check again</Text></TouchableOpacity></View>}
       {!!error && !denied && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginBottom: 12 }]} onPress={() => load()}><Text style={{ color: C.green, fontWeight: '700' }}>Try again</Text></TouchableOpacity></View>}
@@ -70,6 +72,7 @@ export default function ModerationQueue({ mode = 'full' }) {
     renderItem={({ item }) => <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${caseSourceLabel[item.source_kind] || 'Case'}: ${item.subject || 'Moderation case'}, ${caseStatusLabel[item.status] || item.status}`} onPress={() => router.push({ pathname: '/(dashboard)/admin/case/[id]', params: { id: item.id } })} style={[ui.card, { padding: 15 }]}>
       <View style={[ui.row, { gap: 8, flexWrap: 'wrap', marginBottom: 10 }]}><CaseStatusBadge status={item.status} /><CasePriorityBadge priority={item.priority} status={item.status} /><CaseSourceBadge source={item.source_kind} /></View>
       <Text style={[ui.heading, { fontSize: 17 }]} numberOfLines={2}>{item.subject || 'Moderation case'}</Text>
+      {!!item.category && <Text style={[ui.muted, { marginTop: 6 }]}>Category: {reportCategoryLabel(item.category)}</Text>}
       {!!item.reason && <Text style={{ color: C.text, fontSize: 14, lineHeight: 20, marginTop: 6 }} numberOfLines={2}><Text style={{ color: C.muted, fontWeight: '600' }}>Reason: </Text>{item.reason}</Text>}
       <View style={[ui.row, { justifyContent: 'space-between', gap: 10, marginTop: 12 }]}><Text style={[ui.muted, { fontSize: 12, flex: 1 }]} numberOfLines={1}>Reported by {item.reporter_name || 'CVSU user'}</Text><Text style={[ui.muted, { fontSize: 12 }]}>{new Date(item.created_at).toLocaleDateString()}</Text></View>
     </TouchableOpacity>}

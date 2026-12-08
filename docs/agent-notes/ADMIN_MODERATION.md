@@ -177,7 +177,7 @@ Legacy chat-report statuses and handover-appeal statuses stay in step with the c
 
 ## Known limits
 
-The queue is shared by all administrators; there is no assignment, claim or conflict warning beyond the version check. Notification delivery is in-app only. There is no scheduled cleanup, retention automation, emergency escalation channel or guaranteed response time. Hiding content is reversible, but deleting the underlying post, request or account can still remove related case rows through cascades. Administrator grants have no expiry or review date yet, and the Users module cannot reset passwords or revoke another account's sessions. Define retention, staffing, escalation and appeal policies before treating this as a production moderation service.
+The queue is shared by all administrators; there is no assignment, claim or conflict warning beyond the version check. Notification delivery is in-app only. There is no scheduled cleanup, retention automation, emergency escalation channel or guaranteed response time. Hiding content is reversible, but deleting the underlying post, request or account can still remove related case rows through cascades. Administrator grants have no expiry or review date yet, and the Users module cannot reset passwords. Define retention, staffing, escalation and appeal policies before treating this as a production moderation service.
 
 ## Verification
 
@@ -194,3 +194,11 @@ npm run test:admin-audit
 ```
 
 `test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration and owner notifications, contact audit, restrictions, restriction notifications, suspended notification reads, account status, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. `test:admin-users` checks account search, filters, paging, detail, grants, revocations, self-protection, restrictions, sessions, audit, and non-administrator rejection. `test:admin-items` checks item and request search, filters, paging, detail privacy, contact audit, evidence and owner notifications, and cross-screen restoration between the case and item/request screens. `test:admin-audit` checks audit access, action/entity/actor/case/record filters, search, date ranges, paging, validation, derived filter options and replacement of the earlier RPC overload. None replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.
+
+## Post report categories
+
+Post reports require a category in the app: fraud, harassment, inappropriate content, spam, or other. The moderation queue can filter both post and response reports by category; case details and My reports show the category. Existing post reports and older clients use `unspecified`. Apply `20261225000000_post_report_categories.sql` before using the updated app.
+
+## Session controls
+
+Account owners can sign out one other session or all other sessions from Profile ? Active sessions. Administrators can sign out a session or all sessions on another account from its user detail screen, with a required audit reason. Apply `20261226000000_session_revocation.sql` first. Session records are removed from Supabase Auth; already-issued access tokens remain usable until expiry, and revocation does not stop a new login. Test with real Supabase Auth and two devices; the isolated tests use Auth table stubs. Session user agents and update times are limited and do not reliably identify a device or indicate current online activity.

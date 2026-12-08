@@ -1,3 +1,4 @@
+import { reportCategoryLabel } from '../../../../lib/reportCategories'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -156,6 +157,7 @@ export default function AdminCase() {
             <Text style={{ color: '#8b390d', fontSize: 11, fontWeight: '700', letterSpacing: 0.4 }}>REPORT REASON</Text>
             <Text selectable style={{ color: C.text, fontSize: 15, lineHeight: 21, marginTop: 4 }}>{source.reason || 'Not provided'}</Text>
           </View>}
+          {!!source?.category && <Text style={[ui.muted, { marginBottom: 8 }]}>Category: {reportCategoryLabel(source.category)}</Text>}
           {source?.kind === 'post_report' && (source.post ? <>
             <Text style={{ color: C.text, fontWeight: '700', fontSize: 16 }}>{source.post.item}</Text>
             <Text style={[ui.muted, { marginTop: 4, textTransform: 'capitalize' }]}>{source.post.type} · {source.post.status}</Text>

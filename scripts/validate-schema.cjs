@@ -54,7 +54,8 @@ create table auth.identities(
 );
 create table auth.sessions(id uuid primary key, user_id uuid, user_agent text, created_at timestamptz, updated_at timestamptz, not_after timestamptz);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
+create table auth.refresh_tokens(id uuid primary key, session_id uuid references auth.sessions(id) on delete cascade);
+create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
 grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
 create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);

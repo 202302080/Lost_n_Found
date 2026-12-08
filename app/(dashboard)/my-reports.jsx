@@ -32,7 +32,7 @@ export default function MyReports() {
     ListHeaderComponent={<><PageHeader title="My reports" onBack={goBack} /><Text style={[ui.muted, { lineHeight: 21, marginBottom: 16 }]}>Reports and handover review requests you submitted appear here.</Text>{!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginBottom: 12 }]} onPress={() => load()}><Text style={{ color: C.green, fontWeight: '600' }}>Try again</Text></TouchableOpacity></View>}</>}
     renderItem={({ item }) => {
       const title = item.subject || caseSourceLabel[item.source_kind] || 'Report'
-      const category = item.source_kind === 'chat_report' && item.category ? reportCategoryLabel(item.category) : null
+      const category = item.category ? reportCategoryLabel(item.category) : null
       return <View style={[ui.card, { padding: 15 }]}>
         <View style={[ui.row, { justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }]}><Text style={[ui.heading, { fontSize: 16, flex: 1 }]}>{title}</Text><Text style={{ color: C.green, fontWeight: '600', fontSize: 12 }}>{caseStatusLabel[item.status] || 'Submitted'}</Text></View>
         <Text style={[ui.muted, { marginTop: 6, fontSize: 13 }]}>{caseSourceLabel[item.source_kind] || 'Report'}{category ? ` · ${category}` : ''} · {new Date(item.created_at).toLocaleDateString()}</Text>

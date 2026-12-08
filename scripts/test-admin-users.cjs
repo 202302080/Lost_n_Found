@@ -152,6 +152,23 @@ async function main() {
     await actor(db, ids.admin1)
     await rejects(db.query('select public.admin_revoke_role($1)', [ids.admin1]), /cannot revoke your own administrator access/)
 
+    // Revocation is scoped to the account, protects the current session, and audits admin actions.
+    await admin(db)
+    const currentSession = await scalar(db, "insert into auth.sessions(id,user_id,created_at,updated_at) values(gen_random_uuid(),$1,now(),now()) returning id", [ids.member])
+    const otherSession = await scalar(db, "insert into auth.sessions(id,user_id,created_at,updated_at) values(gen_random_uuid(),$1,now(),now()) returning id", [ids.member])
+    await db.query('insert into auth.refresh_tokens(id,session_id) values(gen_random_uuid(),$1)', [otherSession])
+    await actor(db, ids.member)
+    await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ session_id: currentSession })])
+    await rejects(db.query('select public.revoke_my_session($1)', [currentSession]), /current session/)
+    await rejects(db.query('select public.admin_revoke_sessions($1,null,$2)', [ids.member, 'Security review']), /Admin access required/)
+    await db.query('select public.revoke_my_session($1)', [otherSession])
+    await admin(db)
+    assert.equal(await scalar(db, 'select count(*)::int from auth.refresh_tokens where session_id=$1', [otherSession]), 0)
+    await actor(db, ids.admin1)
+    await rejects(db.query('select public.admin_revoke_sessions($1,null,$2)', [ids.member, 'bad']), /reason/)
+    assert.equal(await scalar(db, 'select public.admin_revoke_sessions($1,null,$2)', [ids.member, 'Security review']), 2)
+    await admin(db)
+    assert.equal(await scalar(db, "select count(*)::int from private.admin_audit_log where action='sessions_revoked' and entity_id=$1", [ids.member]), 1)
     console.log('Account search, filters, detail, role grants, revocations, restrictions, sessions and audit passed.')
   } finally {
     await db.close()

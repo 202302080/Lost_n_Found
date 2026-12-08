@@ -41,6 +41,7 @@ async function main() {
     assert.equal(await scalar(db, 'select public.get_my_admin_status()'), false)
     await actor(db, ids.outsider)
     await rejects(db.query('select * from public.admin_list_cases()'), /Admin access required/)
+    await rejects(db.query('select * from public.admin_list_cases_by_category()'), /Admin access required/)
     await rejects(db.query('select * from public.admin_add_note(gen_random_uuid(),\'note\')'), /Admin access required/)
 
     // Build an accepted request and report the requester's initial response.
@@ -108,11 +109,17 @@ async function main() {
 
     // Post reports enter the same queue and hidden posts leave normal reads.
     await actor(db, ids.requester)
-    await db.query('insert into public.post_reports(post_id,reason) values($1,$2)', [post, 'The description includes a suspicious link.'])
+    await db.query('insert into public.post_reports(post_id,reason,category) values($1,$2,$3)', [post, 'The description includes a suspicious link.', 'spam'])
     await admin(db)
     const postReport = await scalar(db, 'select id from public.post_reports where post_id=$1 and reporter_id=$2', [post, ids.requester])
     await actor(db, ids.admin)
+    const filteredCases = (await db.query("select * from public.admin_list_cases_by_category(null,null,null,0,30,'spam')")).rows
+    assert.equal(filteredCases.length, 1)
+    assert.equal(filteredCases[0].category, 'spam')
+    assert.equal((await db.query("select * from public.admin_list_cases_by_category(null,'post_report',null,0,30,'fraud')")).rows.length, 0)
+    await rejects(db.query("select * from public.admin_list_cases_by_category(null,null,null,0,30,'invalid')"), /Invalid category/)
     const postCase = (await db.query('select * from public.admin_list_cases(null,$1)', ['post_report'])).rows[0]
+    assert.equal((await scalar(db, 'select public.admin_get_case($1)', [postCase.id])).source.category, 'spam')
     assert.equal(postCase.source_kind, 'post_report')
     await admin(db)
     assert.equal(await scalar(db, 'select count(*)::int from private.moderation_cases where post_report_id=$1', [postReport]), 1)

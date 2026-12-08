@@ -1,19 +1,18 @@
 import { footerBottomPadding } from '../../../lib/safeArea'
 import { DetailSkeleton, MotionPressable } from '../../../components/MotionUI'
 import { errorMessage } from '../../../lib/errors'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Modal, ScrollView, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Image, Modal, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { Badge, C, ui } from '../../../components/AppUI'
 import { Avatar } from '../../../components/AccountUI'
-import { ToastHost, useToast, useToastModal } from '../../../components/Toast'
+import { useToast, useToastModal } from '../../../components/Toast'
 import ReportedLocationSheet from '../../../components/ReportedLocationSheet'
 import MapPreview from '../../../components/MapPreview'
 import PhotoPreview from '../../../components/PhotoPreview'
-import MapSheet from '../../../components/MapSheet'
-import SheetFormScrollView from '../../../components/SheetFormScrollView'
+import ReportContentModal from '../../../components/ReportContentModal'
 import { getPost, deletePost } from '../../../lib/data'
 import { supabase } from '../../../lib/supabase'
 import { useUser } from '../../../hooks/useUser'
@@ -27,8 +26,9 @@ export default function Details() {
   const photoWidth = L.wide ? Math.floor((L.contentWidth - 28) * 0.55) : L.tablet ? L.contentWidth : Math.min(width - 32, 588)
   const photoHeight = L.wide ? Math.max(260, Math.min(Math.round(photoWidth * 0.8), height - 300)) : L.tablet ? Math.round(photoWidth * 0.62) : Math.min(260, Math.max(190, width * 0.58))
   const { id } = useLocalSearchParams(); const router = useRouter(); const insets = useSafeAreaInsets(); const { user, notifyPostsChanged } = useUser(); const toast = useToast()
-  const [retry, setRetry] = useState(0); const [post, setPost] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [mapOpen, setMapOpen] = useState(false); const [previewIndex, setPreviewIndex] = useState(null); const [photoIndex, setPhotoIndex] = useState(0); const [contactOpen, setContactOpen] = useState(false); const [reportOpen, setReportOpen] = useState(false); const [deleteOpen, setDeleteOpen] = useState(false); const [reason, setReason] = useState('')
+  const [retry, setRetry] = useState(0); const [post, setPost] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [mapOpen, setMapOpen] = useState(false); const [previewIndex, setPreviewIndex] = useState(null); const [photoIndex, setPhotoIndex] = useState(0); const [contactOpen, setContactOpen] = useState(false); const [reportOpen, setReportOpen] = useState(false); const [deleteOpen, setDeleteOpen] = useState(false)
   const [requestState, setRequestState] = useState(null); const [requestStateError, setRequestStateError] = useState(false)
+  const reportTarget = useMemo(() => reportOpen ? { text: post?.item } : null, [reportOpen, post?.item])
   const requestStateRevision = useRef(0)
   const loadRequestState = useCallback(async () => {
     const revision = ++requestStateRevision.current
@@ -70,7 +70,7 @@ export default function Details() {
   const photoBox = index => { const a = photoAspects[index]; if (!a) return null; const w = Math.min(pageWidth, pageHeight * a); return { width: Math.round(w), height: Math.round(w / a) } }
   async function toggle() { setBusy(true); setError(''); try { const { error: err } = await supabase.rpc('reopen_returned_post', { p_post_id: post.id }); if (err) throw err; setPost({ ...post, status: 'active' }); notifyPostsChanged(); toast('Post reopened.') } catch (e) { const message = errorMessage(e, 'Could not complete this action. Please try again.'); setError(message); toast(message, 'error') } finally { setBusy(false) } }
   async function remove() { setBusy(true); setError(''); try { await deletePost(post.id); notifyPostsChanged(); router.replace('/(dashboard)/profile'); toast('Post deleted.') } catch (e) { const message = errorMessage(e, 'Could not complete this action. Please try again.'); setError(message); setDeleteOpen(false); toast(message, 'error') } finally { setBusy(false) } }
-  async function report() { if (reason.trim().length < 5) { const message = 'Please provide at least 5 characters.'; setError(message); toast(message, 'error'); return } setBusy(true); try { const { error: err } = await supabase.from('post_reports').insert({ post_id: post.id, reason: reason.trim() }); if (err) throw err; setReportOpen(false); toast('Report submitted.'); setReason(''); setError('') } catch (e) { const message = e?.code === '23505' ? 'You have already reported this post.' : errorMessage(e, 'Could not submit your report. Please try again.'); setError(message); toast(message, 'error') } finally { setBusy(false) } }
+
   if (!post) return <View style={[ui.page, error ? { justifyContent: 'center', padding: 20 } : null]}>{error ? <><Text style={ui.error}>{error}</Text><TouchableOpacity style={[ui.button, { marginBottom: 10 }]} onPress={() => setRetry(v => v + 1)}><Text style={ui.buttonText}>Try again</Text></TouchableOpacity><TouchableOpacity style={ui.outline} onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/feed')}><Text>Back</Text></TouchableOpacity></> : <ScrollView contentContainerStyle={[ui.content, { paddingTop: 12 }]}><View style={[ui.row, { justifyContent: 'space-between', marginBottom: 16 }]}><TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/feed')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={ui.heading}>Post details</Text><View style={{ width: 24 }} /></View><DetailSkeleton /></ScrollView>}</View>
   const own = post.user_id === user?.id
   return <View style={ui.page}><ScrollView contentContainerStyle={[ui.content, { paddingTop: 12, paddingBottom: footerBottomPadding(insets.bottom) }, L.contentStyle]}><View style={[ui.row, { justifyContent: 'space-between', marginBottom: 16 }]}><TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/feed')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><Text style={ui.heading}>Post details</Text><View style={{ width: 24 }} /></View>
@@ -99,6 +99,6 @@ export default function Details() {
     <ReportedLocationSheet locationLabel={post.location} visible={mapOpen} onClose={() => setMapOpen(false)} value={post.latitude == null ? null : { latitude: post.latitude, longitude: post.longitude }} /><PhotoPreview photos={post.imageUrls || []} index={previewIndex} onClose={() => setPreviewIndex(null)} />
     <Modal visible={deleteOpen} transparent animationType="fade" onRequestClose={() => setDeleteOpen(false)}><View style={{ flex: 1, justifyContent: 'center', backgroundColor: '#0008', padding: 24 }}><View style={[ui.card, { padding: 20 }]}><Text style={ui.heading}>Delete this post?</Text><Text style={[ui.muted, { marginVertical: 12 }]}>This cannot be undone.</Text><TouchableOpacity style={ui.button} disabled={busy} onPress={remove}><Text style={ui.buttonText}>Delete post</Text></TouchableOpacity><TouchableOpacity style={[ui.outline, { marginTop: 10 }]} onPress={() => setDeleteOpen(false)}><Text>Cancel</Text></TouchableOpacity></View></View></Modal>
     <Modal visible={contactOpen} transparent animationType="fade" onRequestClose={() => setContactOpen(false)}><View style={{ flex: 1, justifyContent: 'center', padding: 24, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, backgroundColor: '#0008' }}><View style={[ui.card, { padding: 20 }]}><Text style={ui.heading}>Contact poster</Text><Text style={[ui.muted, { marginTop: 16, lineHeight: 21 }]}>Send a request from this post, then use the private conversation in Requests and handovers to contact the poster.</Text><Text style={[ui.muted, { marginTop: 14, lineHeight: 20 }]}>Arrange a safe handover and avoid sharing sensitive information.</Text><TouchableOpacity style={[ui.outline, { marginTop: 12 }]} onPress={() => setContactOpen(false)}><Text>Close</Text></TouchableOpacity></View></View></Modal>
-    <MapSheet visible={reportOpen} onClose={() => { setReportOpen(false); setReason(''); setError('') }} title="Report post" keyboardAware dismissDisabled={busy} confirmDiscard={!!reason.trim()} maxSheetHeight={480} footer={<TouchableOpacity style={ui.button} disabled={busy} onPress={report} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Submitting...' : 'Submit report'}</Text></TouchableOpacity>}><SheetFormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}><Text style={[ui.muted, { marginBottom: 12 }]}>Tell us what is wrong with this post.</Text><Text style={ui.label}>Reason for reporting</Text><TextInput style={[ui.input, { minHeight: 120, textAlignVertical: 'top' }]} multiline maxLength={1000} value={reason} onChangeText={setReason} placeholder="Reason for report" accessibilityLabel="Reason for reporting" editable={!busy} />{!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}</SheetFormScrollView><ToastHost /></MapSheet>
+    <ReportContentModal postId={post.id} target={reportTarget} onClose={() => { setReportOpen(false); setError('') }} />
   </View>
 }
