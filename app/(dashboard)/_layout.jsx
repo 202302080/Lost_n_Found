@@ -1,5 +1,5 @@
 import { View } from 'react-native'
-import { Redirect, Stack } from 'expo-router'
+import { Redirect, Stack, usePathname } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useUser } from '../../hooks/useUser'
@@ -7,6 +7,7 @@ import { useIsAdmin } from '../../hooks/useIsAdmin'
 import { C } from '../../components/AppUI'
 import AccountLoadError from '../../components/AccountLoadError'
 import { StartupLoading } from '../../components/MotionUI'
+import { AccountStatusProvider, useAccountStatus } from '../../contexts/AccountStatusContext'
 import { AdminStatusProvider } from '../../contexts/AdminStatusContext'
 import { NotificationsProvider } from '../../contexts/NotificationsContext'
 import { PostActionsProvider } from '../../contexts/PostActionsContext'
@@ -14,9 +15,13 @@ import { PostActionsProvider } from '../../contexts/PostActionsContext'
 function DashboardStack() {
   const insets = useSafeAreaInsets()
   const { ready, loading: adminLoading } = useIsAdmin()
-  // Wait for the first role check so administrators do not see the member tabs
-  // flash before their own views appear. Later refreshes keep the current view.
-  if (!ready && adminLoading) return <StartupLoading />
+  const { suspended, ready: statusReady } = useAccountStatus()
+  const pathname = usePathname()
+  // Wait for the first role and restriction checks so the member or admin views
+  // do not flash before a suspended account is sent to its profile.
+  if ((!ready && adminLoading) || !statusReady) return <StartupLoading />
+  const onProfile = pathname === '/profile' || pathname === '/profile/'
+  if (suspended && !onProfile) return <Redirect href="/(dashboard)/(tabs)/profile" />
   return <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: C.bg }}>
     <StatusBar style="dark" translucent backgroundColor="transparent" />
     <Stack screenOptions={{ headerShown: false }}>
@@ -30,5 +35,5 @@ export default function DashboardLayout() {
   if (loading) return <StartupLoading />
   if (sessionError) return <AccountLoadError retry={retrySession} />
   if (!user) return <Redirect href="/login" />
-  return <NotificationsProvider><PostActionsProvider><AdminStatusProvider><DashboardStack /></AdminStatusProvider></PostActionsProvider></NotificationsProvider>
+  return <AccountStatusProvider><NotificationsProvider><PostActionsProvider><AdminStatusProvider><DashboardStack /></AdminStatusProvider></PostActionsProvider></NotificationsProvider></AccountStatusProvider>
 }

@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyb
 import { PageHeader } from '../../../../components/AccountUI'
 import { CasePriorityBadge, CaseSourceBadge, CaseStatusBadge } from '../../../../components/admin/AdminBadges'
 import AdminActionSheet from '../../../../components/admin/AdminActionSheet'
+import FilterDateField from '../../../../components/FilterDateField'
 import { C, ui } from '../../../../components/AppUI'
 import { RequestDetailSkeleton } from '../../../../components/MotionUI'
 import { useToast } from '../../../../components/Toast'
@@ -12,7 +13,7 @@ import { useIsAdmin } from '../../../../hooks/useIsAdmin'
 import {
   auditActionLabel, CASE_OUTCOMES, CASE_PRIORITIES, CASE_STATUSES, caseOutcomeLabel,
   casePriorityLabel, caseSourceLabel, caseStatusLabel, caseSubject, isCaseContentHidden,
-  personName, RESTRICTION_KINDS, restrictionKindLabel,
+  personName, RESTRICTION_KINDS, restrictionEndIso, restrictionKindLabel,
 } from '../../../../lib/admin'
 import { errorMessage } from '../../../../lib/errors'
 import { supabase } from '../../../../lib/supabase'
@@ -41,7 +42,7 @@ export default function AdminCase() {
   const [caseStatus, setCaseStatus] = useState('submitted'); const [casePriority, setCasePriority] = useState('normal'); const [caseOutcome, setCaseOutcome] = useState(''); const [caseReason, setCaseReason] = useState('')
   const [formError, setFormError] = useState(''); const [savingCase, setSavingCase] = useState(false)
   const [contacts, setContacts] = useState(null); const [contactError, setContactError] = useState('')
-  const [sheet, setSheet] = useState(''); const [sheetError, setSheetError] = useState(''); const [actionBusy, setActionBusy] = useState(false); const [restrictionKind, setRestrictionKind] = useState('warning'); const [restrictionTarget, setRestrictionTarget] = useState(null)
+  const [sheet, setSheet] = useState(''); const [sheetError, setSheetError] = useState(''); const [actionBusy, setActionBusy] = useState(false); const [restrictionKind, setRestrictionKind] = useState('warning'); const [restrictionEnd, setRestrictionEnd] = useState({ date: '', time: '' }); const [restrictionTarget, setRestrictionTarget] = useState(null)
   const revision = useRef(0)
 
   const load = useCallback(async () => {
@@ -70,7 +71,7 @@ export default function AdminCase() {
 
   function openSheet(type, target = null) {
     setSheet(type); setSheetError(''); setRestrictionTarget(target)
-    if (type === 'restrict') setRestrictionKind('warning')
+    if (type === 'restrict') { setRestrictionKind('warning'); setRestrictionEnd({ date: '', time: '' }) }
   }
 
   async function saveCase() {
@@ -111,11 +112,11 @@ export default function AdminCase() {
       else if (sheet === 'reply') result = await supabase.rpc('admin_reply_reporter', { p_case_id: caseRow.id, p_body: text })
       else if (sheet === 'hide') result = await supabase.rpc('admin_hide_content', { p_case_id: caseRow.id, p_reason: text })
       else if (sheet === 'restore') result = await supabase.rpc('admin_restore_content', { p_case_id: caseRow.id, p_reason: text })
-      else if (sheet === 'restrict') result = await supabase.rpc('admin_restrict_account', { p_user_id: caseRow.reported_user_id, p_kind: restrictionKind, p_reason: text, p_ends_at: null })
+      else if (sheet === 'restrict') result = await supabase.rpc('admin_restrict_account', { p_user_id: caseRow.reported_user_id, p_kind: restrictionKind, p_reason: text, p_ends_at: restrictionKind === 'limited' ? restrictionEndIso(restrictionEnd) : null })
       else if (sheet === 'lift') result = await supabase.rpc('admin_lift_restriction', { p_restriction_id: restrictionTarget?.id, p_reason: text })
       if (result?.error) throw result.error
       const messages = { note: 'Internal note added.', reply: 'Reply sent to the reporter.', hide: 'Content hidden.', restore: 'Content restored.', restrict: 'Account restricted.', lift: 'Restriction lifted.' }
-      setSheet(''); toast(messages[sheet] || 'Saved.')
+      setSheet(''); setRestrictionEnd({ date: '', time: '' }); toast(messages[sheet] || 'Saved.')
       await load()
     } catch (e) { setSheetError(errorMessage(e, 'Could not complete this action. Please try again.')) }
     finally { setActionBusy(false) }
@@ -129,7 +130,7 @@ export default function AdminCase() {
     reply: { title: 'Reply to reporter', label: 'Reply', placeholder: 'Explain the outcome or ask for more information.', submitLabel: 'Send reply', minLength: 1, hint: 'The reporter sees this reply in My reports and receives a notification.' },
     hide: { title: 'Hide reported content', label: 'Reason for hiding', placeholder: 'Why should this content be hidden?', submitLabel: 'Hide content', hint: 'The content leaves normal views. The original is kept as moderation evidence.' },
     restore: { title: 'Restore reported content', label: 'Reason for restoring', placeholder: 'Why can this content be shown again?', submitLabel: 'Restore content', hint: 'The content returns to normal views.' },
-    restrict: { title: 'Restrict reported account', label: 'Reason for restriction', placeholder: 'What did this account do?', submitLabel: 'Apply restriction', hint: 'Warnings are visible only to administrators. Limited accounts cannot create requests, messages or reports. Suspended accounts cannot use the app.' },
+    restrict: { title: 'Restrict reported account', label: 'Reason for restriction', placeholder: 'What did this account do?', submitLabel: 'Apply restriction', hint: 'Warnings notify the account but do not limit it. Limited accounts cannot create requests, messages or reports. Suspended accounts cannot use the app. Leave the end date blank for no automatic expiry.' },
     lift: { title: 'Lift restriction', label: 'Reason for lifting', placeholder: 'Why can this restriction be lifted?', submitLabel: 'Lift restriction' },
   }
 
@@ -200,7 +201,7 @@ export default function AdminCase() {
               return <View key={item.id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
                 <View style={[ui.row, { justifyContent: 'space-between', gap: 8 }]}><Text style={{ color: C.text, fontWeight: '700' }}>{restrictionKindLabel[item.kind] || item.kind}</Text><Text style={[ui.muted, { fontSize: 12 }]}>{item.revoked_at ? 'Lifted' : active ? 'Active' : 'Expired'}</Text></View>
                 <Text style={[ui.muted, { lineHeight: 20, marginTop: 4 }]}>{item.reason}</Text>
-                <Text style={[ui.muted, { fontSize: 12, marginTop: 4 }]}>{new Date(item.created_at).toLocaleString()}{item.ends_at ? ` · Ends ${new Date(item.ends_at).toLocaleDateString()}` : ''}</Text>
+                <Text style={[ui.muted, { fontSize: 12, marginTop: 4 }]}>{new Date(item.created_at).toLocaleString()}{item.ends_at ? ` · Ends ${new Date(item.ends_at).toLocaleString()}` : ''}</Text>
                 {active && <TouchableOpacity accessibilityRole="button" onPress={() => openSheet('lift', item)} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Lift restriction</Text></TouchableOpacity>}
               </View>
             })}
@@ -242,8 +243,11 @@ export default function AdminCase() {
       </>}
     </KeyboardAwareScrollView>
 
-    {!!sheet && sheetProps[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) setSheet('') }} title={sheetProps[sheet].title} label={sheetProps[sheet].label} placeholder={sheetProps[sheet].placeholder} submitLabel={sheetProps[sheet].submitLabel} minLength={sheetProps[sheet].minLength || 5} hint={sheetProps[sheet].hint} busy={actionBusy} error={sheetError} onSubmit={submitSheet}>
-      {sheet === 'restrict' && <ChoiceRow label="RESTRICTION TYPE" value={restrictionKind} onChange={setRestrictionKind} options={RESTRICTION_KINDS.map(value => ({ value, label: restrictionKindLabel[value] }))} />}
+    {!!sheet && sheetProps[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) { setSheet(''); setRestrictionEnd({ date: '', time: '' }) } }} title={sheetProps[sheet].title} label={sheetProps[sheet].label} placeholder={sheetProps[sheet].placeholder} submitLabel={sheetProps[sheet].submitLabel} minLength={sheetProps[sheet].minLength || 5} hint={sheetProps[sheet].hint} busy={actionBusy} error={sheetError} onSubmit={submitSheet}>
+      {sheet === 'restrict' && <>
+        <ChoiceRow label="RESTRICTION TYPE" value={restrictionKind} onChange={setRestrictionKind} options={RESTRICTION_KINDS.map(value => ({ value, label: restrictionKindLabel[value] }))} />
+        {restrictionKind === 'limited' && <FilterDateField label="End date (optional)" date={restrictionEnd.date} time={restrictionEnd.time} onChange={setRestrictionEnd} />}
+      </>}
     </AdminActionSheet>}
   </KeyboardAvoidingView>
 }

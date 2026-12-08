@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import { Avatar } from '../../../components/AccountUI'
 import { C, ui } from '../../../components/AppUI'
 import TermsModal from '../../../components/TermsModal'
 import { useNotifications } from '../../../contexts/NotificationsContext'
+import { useAccountStatus } from '../../../contexts/AccountStatusContext'
 import { useUser } from '../../../hooks/useUser'
 import { useIsAdmin } from '../../../hooks/useIsAdmin'
 import { errorMessage } from '../../../lib/errors'
@@ -28,7 +29,12 @@ export default function Profile() {
   const { user, logout } = useUser()
   const { isAdmin, error: adminError, refresh: refreshAdmin } = useIsAdmin()
   const { pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications } = useNotifications()
+  const { level: accountLevel, endsAt, suspended, refresh: refreshAccountStatus } = useAccountStatus()
   const [dialog, setDialog] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [showTerms, setShowTerms] = useState(false); const [policyDocument, setPolicyDocument] = useState('terms')
+  const accountStatus = accountLevel && accountLevel !== 'none' ? { restriction_level: accountLevel, ends_at: endsAt } : null
+  useFocusEffect(useCallback(() => {
+    if (user?.id) refreshAccountStatus()
+  }, [user?.id, refreshAccountStatus]))
   const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'CVSU user'
   const pushLabel = pushState === 'enabled' ? 'On' : pushState === 'checking' ? 'Checking...' : pushState === 'development-build-required' ? 'Requires a development build' : pushState === 'unsupported' ? 'Available in the mobile app' : 'Off'
   const openDialog = value => { setError(''); setDialog(value) }
@@ -42,13 +48,13 @@ export default function Profile() {
     <ScrollView contentContainerStyle={[ui.content, { paddingTop: 18, paddingBottom: 30 }]}>
       <Text accessibilityRole="header" style={[ui.title, { fontSize: 24 }]}>{isAdmin ? 'Administrator' : 'Profile'}</Text>
       <View style={{ alignItems: 'center', paddingTop: 24, paddingBottom: 8 }}>
-        <View><Avatar uri={user?.profilePic} size={96} /><TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit profile" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ position: 'absolute', right: -5, bottom: -2, width: 40, height: 40, borderRadius: 20, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }} hitSlop={4}><MaterialCommunityIcons name="pencil-outline" size={20} color={C.green} /></TouchableOpacity></View>
+        <View><Avatar uri={user?.profilePic} size={96} />{!suspended && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit profile" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ position: 'absolute', right: -5, bottom: -2, width: 40, height: 40, borderRadius: 20, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }} hitSlop={4}><MaterialCommunityIcons name="pencil-outline" size={20} color={C.green} /></TouchableOpacity>}</View>
         <Text style={[ui.heading, { marginTop: 16, textAlign: 'center' }]}>{name}</Text>
         {!!user?.email && <Text style={[ui.muted, { marginTop: 4, textAlign: 'center' }]}>{user.email}</Text>}
         {isAdmin && <View style={{ backgroundColor: C.sage, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, marginTop: 8 }}><Text style={{ color: C.green, fontWeight: '700', fontSize: 11 }}>ADMINISTRATOR</Text></View>}
-        <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: 3 }}><Text style={{ color: C.green, fontWeight: '700' }}>Edit profile</Text></TouchableOpacity>
+        {!suspended && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: 3 }}><Text style={{ color: C.green, fontWeight: '700' }}>Edit profile</Text></TouchableOpacity>}
       </View>
-      {isAdmin && <Section title="Administration">
+      {isAdmin && !suspended && <Section title="Administration">
         <AccountRow icon="view-dashboard-outline" title="Overview" subtitle="Counts, trends and recent activity" onPress={() => router.push('/(dashboard)/admin')} />
         <AccountRow icon="shield-check-outline" title="Moderation queue" subtitle="Review reports and handover requests" onPress={() => router.push('/(dashboard)/admin/moderation')} />
         <AccountRow icon="cube-outline" title="Items" subtitle="Search and moderate item reports" onPress={() => router.push('/(dashboard)/admin/items')} />
@@ -57,18 +63,32 @@ export default function Profile() {
         <AccountRow icon="tools" title="Administrator tools" subtitle="Remaining administration modules" onPress={() => router.push('/(dashboard)/admin')} last />
       </Section>}
       {!!adminError && <View style={[ui.card, { padding: 15, marginTop: 16, borderColor: '#e7c4bf' }]}><Text style={{ color: C.text, fontWeight: '700' }}>Could not check administrator access</Text><Text style={[ui.muted, { marginTop: 4, lineHeight: 19 }]}>{adminError}</Text><TouchableOpacity accessibilityRole="button" onPress={refreshAdmin} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Check again</Text></TouchableOpacity></View>}
-      <Section title="Your activity">
+      {!!accountStatus && <View style={[ui.card, { marginTop: 18, borderColor: accountStatus.restriction_level === 'suspended' ? '#e7c4bf' : '#e7d9bf', backgroundColor: accountStatus.restriction_level === 'suspended' ? '#fdf3f1' : '#fdf8ef' }]}>
+        <View style={[ui.row, { gap: 8, alignItems: 'flex-start' }]}>
+          <MaterialCommunityIcons name="shield-account-outline" size={22} color={accountStatus.restriction_level === 'suspended' ? '#a63429' : '#8b390d'} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.text, fontWeight: '700', fontSize: 16 }}>{accountStatus.restriction_level === 'suspended' ? 'Your account is suspended' : 'Your account is limited'}</Text>
+            <Text style={[ui.muted, { marginTop: 5, lineHeight: 20 }]}>
+              {accountStatus.restriction_level === 'suspended'
+                ? 'Most app features are unavailable while this restriction is active. Only this profile is available until the restriction is lifted or expires.'
+                : 'You can browse, but creating requests, messages, reports and handover reviews is unavailable.'}
+              {accountStatus.ends_at ? ` This restriction ends ${new Date(accountStatus.ends_at).toLocaleString()}.` : ' No end date has been set.'}
+            </Text>
+          </View>
+        </View>
+      </View>}
+      {!suspended && <Section title="Your activity">
         <AccountRow icon="file-document-multiple-outline" title="My posts" subtitle="View your posts and archive" onPress={() => router.push('/(dashboard)/my-posts')} last={!isAdmin} />
         {isAdmin && <AccountRow icon="format-list-checks" title="My requests" subtitle="Requests you sent and received" onPress={() => router.push('/(dashboard)/my-requests')} />}
         {isAdmin && <AccountRow icon="flag-outline" title="My reports" subtitle="View reports and administrator replies" onPress={() => router.push('/(dashboard)/my-reports')} last />}
-      </Section>
-      <Section title="Account & security">
+      </Section>}
+      {!suspended && <Section title="Account & security">
         <AccountRow icon="lock-outline" title="Change password" onPress={() => router.push('/(dashboard)/change-password')} />
         <AccountRow icon="devices" title="Active sessions" subtitle="Manage signed-in devices" onPress={() => router.push('/(dashboard)/sessions')} />
         <AccountRow icon="shield-account-outline" title="Blocked users" onPress={() => router.push('/(dashboard)/blocked-users')} last={isAdmin} />
         {!isAdmin && <AccountRow icon="flag-outline" title="My reports" subtitle="View reports and administrator replies" onPress={() => router.push('/(dashboard)/my-reports')} last />}
-      </Section>
-      <Section title="Preferences"><AccountRow icon="bell-outline" title="Phone notifications" subtitle={pushLabel} onPress={() => openDialog('notifications')} last /></Section>
+      </Section>}
+      {!suspended && <Section title="Preferences"><AccountRow icon="bell-outline" title="Phone notifications" subtitle={pushLabel} onPress={() => openDialog('notifications')} last /></Section>}
       <Section title="Help & information">
         <AccountRow icon="book-open-page-variant-outline" title="Claiming guidance" onPress={() => openDialog('guidance')} />
         <AccountRow icon="file-document-outline" title="Terms and Conditions" onPress={() => { setPolicyDocument('terms'); setShowTerms(true) }} />

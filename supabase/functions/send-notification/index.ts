@@ -21,7 +21,18 @@ Deno.serve(async request => {
     if (notification.read_at) { await finish('sent'); return new Response('Already read') }
     const { data: devices, error: deviceError } = await db.from('push_devices').select('token').eq('user_id', notification.recipient_id)
     if (deviceError) throw deviceError
-    const title = notification.kind === 'message_received' ? 'New private message' : 'Request update'
+    const titles: Record<string, string> = {
+      message_received: 'New private message',
+      account_warned: 'Account warning',
+      account_restricted: 'Account access changed',
+      account_restriction_lifted: 'Account access restored',
+      content_hidden: 'Content update',
+      content_restored: 'Content update',
+      report_reply: 'Report update',
+      report_status_changed: 'Report update',
+      moderation_case_created: 'Moderation update',
+    }
+    const title = titles[notification.kind] || 'Request update'
     // No names, message text, item descriptions, or other sensitive content on lock screens.
     const messages = (devices || []).map(device => ({ to: device.token, title, body: 'Open Found IT! to see the update.', sound: 'default', channelId: 'updates', data: { notificationId: notification.id } }))
     for (let start = 0; start < messages.length; start += 100) {

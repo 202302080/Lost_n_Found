@@ -80,7 +80,7 @@ The screen selects 7/30/90 days, renders simple `react-native-svg` line charts a
 
 `/admin/users` searches accounts by name or email and filters by administrators, restricted, suspended, and unverified. Results are paged 25 at a time and show verification, role, and restriction badges. Search and filter changes reload from the first page; the total always comes from the filtered result set.
 
-`/admin/users/[id]` shows the profile, account email, CVSU verification, counts, administrator grant details, restriction history, recent posts and reports, active sessions, and account-related audit entries. Administrators can grant or revoke the role, restrict the account, and lift an active restriction. Grants and revocations use a confirmation dialog; restrictions and lifts reuse the reason sheet.
+`/admin/users/[id]` shows the profile, account email, CVSU verification, counts, administrator grant details, restriction history, recent posts and reports, active sessions, and account-related audit entries. Administrators can grant or revoke the role, restrict the account, and lift an active restriction. Grants and revocations use a confirmation dialog; restrictions and lifts reuse the reason sheet. Limited restrictions can include an optional end date and time.
 
 Role changes are enforced in the database:
 
@@ -108,19 +108,21 @@ The content owner receives a generic in-app notification when their post, messag
 
 Account restrictions use `private.account_restrictions`:
 
-- `warning` is recorded for administrators but does not limit the account;
+- `warning` is recorded for administrators but does not limit the account; the member receives a generic `account_warned` notice;
 - `limited` blocks new requests, messages, reports and handover review requests;
 - `suspended` also hides normal reads and blocks all app writes.
 
 Existing content is not deleted by a restriction. Restrictions can be lifted with a reason. Restriction and contact-detail access are audited.
 
+Warnings create a generic `account_warned` notification but do not change the restriction level. Limited and suspended restrictions create a generic `account_restricted` notification; lifting either kind creates `account_restriction_lifted`. The administrator reason remains in the audit log, not the notification. Limited restrictions may carry an optional end date and time, which is shown in the restriction history and on the member's profile. Suspended accounts can still read and mark read their own notifications and load their own profile so they can see these notices; all other community reads remain blocked. The app also routes a suspended member to a profile-only view: other tabs and deep links redirect back to the profile until the restriction is lifted or expires.
+
 ## Items and requests
 
 `/admin/items` searches every item, including hidden posts, by item text, description or owner name/email. It filters by type, active/returned/hidden/reported state and creation window, and pages 25 at a time with a stable total. Results show type, status, hidden state, report count, owner, date and request count.
 
-`/admin/items/[id]` shows the item content, photo gallery, owner and restriction level, request summaries, related reports and cases, counts and audit. Contact details are not part of the normal payload; “Show contact details” calls a separate RPC that writes `item_contact_viewed` to the audit log. Administrators can hide or restore the item with a reason. Hidden items stay visible to their owner and existing request participants.
+`/admin/items/[id]` groups the item content, photos, related reports and cases, request summaries, owner/contact details and recent audit into compact sections. Long descriptions collapse after four lines, long request lists show the first four, and the full audit stays behind its own link. Contact details are not part of the normal payload; “Show contact details” calls a separate RPC that writes `item_contact_viewed` to the audit log. Administrators hide or restore the item from a safe-area-aware fixed footer, with a reason. Hidden items stay visible to their owner and existing request participants.
 
-`/admin/requests` searches requests by item or participant name/email and filters by status, hidden opening response, reported state and creation window. `/admin/requests/[id]` shows the item, both participant accounts and restriction levels, the opening response, handover verification timestamps, message count, last activity, related cases and audit.
+`/admin/requests` searches requests by item or participant name/email and filters by status, hidden opening response, reported state and creation window. `/admin/requests/[id]` shows a compact summary, related cases, the opening response (with an admin-only evidence view when hidden), tappable participant rows, condensed handover state and recent audit. The hide/restore response action sits in the same fixed footer pattern as the item screen.
 
 Request detail deliberately does not expose claim message bodies. Administrators see only the count and last activity; report-specific message content remains available through the linked moderation case. The opening response is the only request text shown. When it is hidden, administrators can review the original from the evidence log while participants see the administrator placeholder.
 
@@ -168,6 +170,7 @@ Administrative tables live in the `private` schema and have no grants to `public
 - `admin_restore_claim_response(p_claim_id, p_reason)`
 - `admin_list_audit_log(p_search, p_action, p_entity_type, p_actor_id, p_case_id, p_entity_id, p_days, p_limit, p_offset)`
 - `admin_get_audit_filter_options()`
+- `get_my_account_status()`
 - `list_my_reports(p_offset)`
 
 Legacy chat-report statuses and handover-appeal statuses stay in step with the case. The old `list_my_chat_reports` and `list_my_handover_reviews` RPCs remain for compatibility, but the app now uses `list_my_reports`.
@@ -190,4 +193,4 @@ npm run test:admin-items
 npm run test:admin-audit
 ```
 
-`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration and owner notifications, contact audit, restrictions, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. `test:admin-users` checks account search, filters, paging, detail, grants, revocations, self-protection, restrictions, sessions, audit, and non-administrator rejection. `test:admin-items` checks item and request search, filters, paging, detail privacy, contact audit, evidence and owner notifications, and cross-screen restoration between the case and item/request screens. `test:admin-audit` checks audit access, action/entity/actor/case/record filters, search, date ranges, paging, validation, derived filter options and replacement of the earlier RPC overload. None replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.
+`test:admin` uses an isolated in-memory database and checks administrator gating, queue creation, conflict handling, outcomes, notes and replies, content hiding/restoration and owner notifications, contact audit, restrictions, restriction notifications, suspended notification reads, account status, reporter history, notifications, suspension behavior and legacy status sync. `test:admin-dashboard` checks dashboard totals, recovery rates, range boundaries, daily trend points, recent-report ordering, mixed activity and non-administrator rejection. `test:admin-users` checks account search, filters, paging, detail, grants, revocations, self-protection, restrictions, sessions, audit, and non-administrator rejection. `test:admin-items` checks item and request search, filters, paging, detail privacy, contact audit, evidence and owner notifications, and cross-screen restoration between the case and item/request screens. `test:admin-audit` checks audit access, action/entity/actor/case/record filters, search, date ranges, paging, validation, derived filter options and replacement of the earlier RPC overload. None replaces testing with real Supabase Auth, Storage, Realtime and multiple devices. Before release, test with separate poster, requester, outsider, administrator, suspended and unauthenticated accounts, including concurrent case edits and role revocation while signed in.

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { C } from './AppUI'
 import { useNotifications } from '../contexts/NotificationsContext'
 import { usePostActions } from '../contexts/PostActionsContext'
+import { useAccountStatus } from '../contexts/AccountStatusContext'
 import { useIsAdmin } from '../hooks/useIsAdmin'
 import { useKeyboardOcclusion } from '../hooks/useKeyboardOcclusion'
 
@@ -67,8 +68,9 @@ export default function DashboardTabs() {
   const { postActionsVisible } = usePostActions()
   const { keyboardOpen } = useKeyboardOcclusion()
   const { isAdmin } = useIsAdmin()
-  const items = isAdmin ? ADMIN_ITEMS : MEMBER_ITEMS
-  return <Tabs backBehavior="history" tabBar={props => <MainTabBar {...props} items={items} unread={unread} hidden={postActionsVisible || keyboardOpen} />} screenOptions={{ headerShown: false }}>
+  const { suspended } = useAccountStatus()
+  const items = suspended ? { profile: MEMBER_ITEMS.profile } : isAdmin ? ADMIN_ITEMS : MEMBER_ITEMS
+  return <Tabs backBehavior={suspended ? 'none' : 'history'} tabBar={props => <MainTabBar {...props} items={items} unread={unread} hidden={postActionsVisible || keyboardOpen} />} screenOptions={{ headerShown: false }}>
     <Tabs.Screen name="feed" options={{ title: isAdmin ? 'Overview' : 'Home' }} />
     <Tabs.Screen name="claims" options={{ title: isAdmin ? 'Moderation' : 'Requests' }} />
     <Tabs.Screen name="create" options={{ title: 'Create' }} />

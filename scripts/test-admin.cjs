@@ -157,9 +157,16 @@ async function main() {
     const related = await scalar(db, 'select public.admin_get_case($1)', [caseId])
     assert.ok(related.related.some(item => item.id === appealCase.id))
 
-    // Restrictions are enforced by policies and the write RPCs.
-    await db.query('select public.admin_restrict_account($1,$2,$3,$4)', [ids.requester, 'limited', 'Repeated abusive messages.', null])
+    // Restrictions are enforced by policies and the write RPCs. Limited
+    // restrictions may carry an end date.
+    const limitedEndsAt = new Date(Date.now() + 86400000).toISOString()
+    await db.query('select public.admin_restrict_account($1,$2,$3,$4)', [ids.requester, 'limited', 'Repeated abusive messages.', limitedEndsAt])
+    await admin(db)
+    assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='account_restricted'`, [ids.requester]), 1, 'a limited account must be notified')
     await actor(db, ids.requester)
+    const limitedStatus = (await db.query('select * from public.get_my_account_status()')).rows[0]
+    assert.equal(limitedStatus.restriction_level, 'limited')
+    assert.equal(new Date(limitedStatus.ends_at).toISOString(), limitedEndsAt, 'a limited restriction must expose its end date')
     await rejects(db.query(`insert into public.posts(type,item,contact,messenger,location,description)
       values ('lost','Keys','09111111111','Requester account','Campus','A keyring')`), /row-level security|permission denied/)
     await actor(db, ids.poster)
@@ -174,23 +181,53 @@ async function main() {
     assert.equal(restrictions.length, 1)
     assert.equal(restrictions[0].kind, 'limited')
     assert.equal(restrictions[0].revoked_at, null)
+    assert.equal(new Date(restrictions[0].ends_at).toISOString(), limitedEndsAt)
     await db.query('select public.admin_lift_restriction($1,$2)', [restrictions[0].id, 'The restriction was lifted after review.'])
+    await admin(db)
+    assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='account_restriction_lifted'`, [ids.requester]), 1, 'lifting a restriction must notify the account')
     await actor(db, ids.requester)
+    assert.equal(await scalar(db, 'select restriction_level from public.get_my_account_status()'), 'none')
     await db.query(`insert into public.posts(type,item,contact,messenger,location,description)
       values ('lost','Keys','09111111111','Requester account','Campus','A keyring')`)
 
-    // Suspension hides normal reads and blocks reporter history.
+    // Warnings notify the account but do not limit it.
     await actor(db, ids.admin)
-    await db.query('select public.admin_restrict_account($1,$2,$3,$4)', [ids.outsider, 'suspended', 'Serious safety issue.', null])
+    await db.query('select public.admin_restrict_account($1,$2,$3,$4)', [ids.outsider, 'warning', 'First warning about account behaviour.', null])
+    await admin(db)
+    assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='account_warned'`, [ids.outsider]), 1, 'a warning must notify the account')
+    assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='account_restricted'`, [ids.outsider]), 0, 'a warning must not use the restriction notice')
     await actor(db, ids.outsider)
+    assert.equal(await scalar(db, 'select restriction_level from public.get_my_account_status()'), 'none')
+
+    // Suspension hides normal reads and blocks reporter history, but the member
+    // can still read the notices explaining what happened.
+    const outsiderPost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description)
+      values ('found','Umbrella','09333333333','Outsider account','Campus','A blue umbrella') returning id`)
+    await actor(db, ids.admin)
+    await db.query('select public.admin_hide_item($1,$2)', [outsiderPost, 'Hidden before the suspension.'])
+    await db.query('select public.admin_restrict_account($1,$2,$3,$4)', [ids.outsider, 'suspended', 'Serious safety issue.', null])
+    await admin(db)
+    assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='content_hidden'`, [ids.outsider]), 1)
+    assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='account_restricted'`, [ids.outsider]), 1)
+    await actor(db, ids.outsider)
+    assert.equal(await scalar(db, 'select restriction_level from public.get_my_account_status()'), 'suspended')
+    assert.equal((await db.query('select id from public.profiles where id=$1', [ids.outsider])).rows.length, 1, 'a suspended member must still load their own profile')
+    assert.equal((await db.query('select id from public.profiles where id=$1', [ids.poster])).rows.length, 0, 'a suspended member must not read other profiles')
+    const visibleNotifications = (await db.query('select kind from public.notifications where recipient_id=$1', [ids.outsider])).rows.map(row => row.kind)
+    assert.ok(visibleNotifications.includes('content_hidden'), 'a suspended member must still see the content notice')
+    assert.ok(visibleNotifications.includes('account_restricted'), 'a suspended member must still see the account notice')
+    assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1', [ids.poster]), 0, 'a suspended member must not read another inbox')
     assert.equal((await db.query('select id from public.posts')).rows.length, 0)
     await rejects(db.query('select * from public.list_my_reports(0)'), /suspended/)
     assert.equal(await scalar(db, 'select public.get_my_admin_status()'), false)
     await actor(db, ids.admin)
     await rejects(db.query('select public.admin_restrict_account($1,$2,$3,$4)', [ids.admin, 'limited', 'Trying to restrict myself.', null]), /another account/)
-    const suspended = (await db.query('select * from public.admin_list_user_restrictions($1)', [ids.outsider])).rows[0]
+    const suspended = (await db.query(`select * from public.admin_list_user_restrictions($1) where kind='suspended'`, [ids.outsider])).rows[0]
     await db.query('select public.admin_lift_restriction($1,$2)', [suspended.id, 'The suspension was lifted.' ])
+    await admin(db)
+    assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='account_restriction_lifted'`, [ids.outsider]), 1, 'a lifted suspension must notify the account')
     await actor(db, ids.outsider)
+    assert.equal(await scalar(db, 'select restriction_level from public.get_my_account_status()'), 'none')
     assert.ok((await db.query('select id from public.posts')).rows.length > 0)
 
     // Administrative actions are audited, including contact access.

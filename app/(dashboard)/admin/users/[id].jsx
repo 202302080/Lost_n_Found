@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyb
 import { Avatar, PageHeader } from '../../../../components/AccountUI'
 import { AdminRoleBadge, RestrictionBadge, VerificationBadge } from '../../../../components/admin/AdminBadges'
 import AdminActionSheet from '../../../../components/admin/AdminActionSheet'
+import FilterDateField from '../../../../components/FilterDateField'
 import { C, ui } from '../../../../components/AppUI'
 import { RequestDetailSkeleton } from '../../../../components/MotionUI'
 import { useToast } from '../../../../components/Toast'
@@ -12,7 +13,7 @@ import { useIsAdmin } from '../../../../hooks/useIsAdmin'
 import { useUser } from '../../../../hooks/useUser'
 import {
   RESTRICTION_KINDS, auditActionLabel, caseSourceLabel, caseStatusLabel, personName,
-  restrictionKindLabel, restrictionLevelLabel,
+  restrictionEndIso, restrictionKindLabel, restrictionLevelLabel,
 } from '../../../../lib/admin'
 import { imageUrl } from '../../../../lib/data'
 import { errorMessage } from '../../../../lib/errors'
@@ -48,7 +49,7 @@ export default function AdminUser() {
   const [payload, setPayload] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState('')
   const [avatar, setAvatar] = useState(null)
   const [confirm, setConfirm] = useState(''); const [actionBusy, setActionBusy] = useState(false)
-  const [sheet, setSheet] = useState(''); const [sheetError, setSheetError] = useState(''); const [restrictionKind, setRestrictionKind] = useState('warning'); const [liftTarget, setLiftTarget] = useState(null)
+  const [sheet, setSheet] = useState(''); const [sheetError, setSheetError] = useState(''); const [restrictionKind, setRestrictionKind] = useState('warning'); const [restrictionEnd, setRestrictionEnd] = useState({ date: '', time: '' }); const [liftTarget, setLiftTarget] = useState(null)
 
   const load = useCallback(async () => {
     if (!isAdmin || !id) return
@@ -84,12 +85,13 @@ export default function AdminUser() {
     if (!valid) { setSheetError('Enter at least 5 characters.'); return }
     setActionBusy(true); setSheetError('')
     try {
+      const endsAt = sheet === 'restrict' && restrictionKind === 'limited' ? restrictionEndIso(restrictionEnd) : null
       const { error: err } = sheet === 'restrict'
-        ? await supabase.rpc('admin_restrict_account', { p_user_id: id, p_kind: restrictionKind, p_reason: text, p_ends_at: null })
+        ? await supabase.rpc('admin_restrict_account', { p_user_id: id, p_kind: restrictionKind, p_reason: text, p_ends_at: endsAt })
         : await supabase.rpc('admin_lift_restriction', { p_restriction_id: liftTarget?.id, p_reason: text })
       if (err) throw err
       toast(sheet === 'restrict' ? 'Account restricted.' : 'Restriction lifted.')
-      setSheet(''); setLiftTarget(null); await load()
+      setSheet(''); setLiftTarget(null); setRestrictionEnd({ date: '', time: '' }); await load()
     } catch (e) { setSheetError(errorMessage(e, 'Could not update the restriction.')) }
     finally { setActionBusy(false) }
   }
@@ -151,13 +153,13 @@ export default function AdminUser() {
               return <View key={item.id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
                 <View style={[ui.row, { justifyContent: 'space-between', gap: 8 }]}><Text style={{ color: C.text, fontWeight: '700' }}>{restrictionKindLabel[item.kind] || item.kind}</Text><Text style={[ui.muted, { fontSize: 12 }]}>{item.revoked_at ? 'Lifted' : active ? 'Active' : 'Expired'}</Text></View>
                 <Text style={[ui.muted, { lineHeight: 20, marginTop: 4 }]}>{item.reason}</Text>
-                <Text style={[ui.muted, { fontSize: 12, marginTop: 4 }]}>{new Date(item.created_at).toLocaleString()}{item.ends_at ? ` · Ends ${new Date(item.ends_at).toLocaleDateString()}` : ''}</Text>
+                <Text style={[ui.muted, { fontSize: 12, marginTop: 4 }]}>{new Date(item.created_at).toLocaleString()}{item.ends_at ? ` · Ends ${new Date(item.ends_at).toLocaleString()}` : ''}</Text>
                 {active && <TouchableOpacity accessibilityRole="button" onPress={() => { setLiftTarget(item); setSheetError(''); setSheet('lift') }} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Lift restriction</Text></TouchableOpacity>}
               </View>
             })}
             {profile?.id === user?.id
               ? <Text style={[ui.muted, { lineHeight: 20, marginTop: 10 }]}>You cannot restrict your own account.</Text>
-              : <TouchableOpacity accessibilityRole="button" onPress={() => { setSheetError(''); setRestrictionKind('warning'); setSheet('restrict') }} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Restrict account</Text></TouchableOpacity>}
+              : <TouchableOpacity accessibilityRole="button" onPress={() => { setSheetError(''); setRestrictionKind('warning'); setRestrictionEnd({ date: '', time: '' }); setSheet('restrict') }} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Restrict account</Text></TouchableOpacity>}
           </Section>
 
           {(payload.recent_posts || []).length > 0 && <Section title="Recent posts">
@@ -205,8 +207,11 @@ export default function AdminUser() {
       </View>
     </Modal>
 
-    {!!sheet && SHEETS[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) { setSheet(''); setLiftTarget(null) } }} title={SHEETS[sheet].title} label={SHEETS[sheet].label} placeholder={SHEETS[sheet].placeholder} submitLabel={SHEETS[sheet].submitLabel} busy={actionBusy} error={sheetError} onSubmit={runSheet}>
-      {sheet === 'restrict' && <ChoiceRow label="RESTRICTION TYPE" value={restrictionKind} onChange={setRestrictionKind} options={RESTRICTION_KINDS.map(value => ({ value, label: restrictionKindLabel[value] }))} />}
+    {!!sheet && SHEETS[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) { setSheet(''); setLiftTarget(null); setRestrictionEnd({ date: '', time: '' }) } }} title={SHEETS[sheet].title} label={SHEETS[sheet].label} placeholder={SHEETS[sheet].placeholder} submitLabel={SHEETS[sheet].submitLabel} busy={actionBusy} error={sheetError} onSubmit={runSheet} hint={sheet === 'restrict' ? 'Warnings notify the account but do not limit it. Limited accounts can browse but cannot create requests, messages or reports. Leave the end date blank for no automatic expiry.' : undefined}>
+      {sheet === 'restrict' && <>
+        <ChoiceRow label="RESTRICTION TYPE" value={restrictionKind} onChange={setRestrictionKind} options={RESTRICTION_KINDS.map(value => ({ value, label: restrictionKindLabel[value] }))} />
+        {restrictionKind === 'limited' && <FilterDateField label="End date (optional)" date={restrictionEnd.date} time={restrictionEnd.time} onChange={setRestrictionEnd} />}
+      </>}
     </AdminActionSheet>}
   </KeyboardAvoidingView>
 }

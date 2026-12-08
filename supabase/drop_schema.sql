@@ -87,6 +87,7 @@ drop function if exists public.admin_hide_claim_response(uuid,text);
 drop function if exists public.admin_restore_claim_response(uuid,text);
 drop function if exists public.list_my_reports(integer);
 drop function if exists public.get_my_admin_status();
+drop function if exists public.get_my_account_status();
 drop function if exists private.create_case_for_post_report();
 drop function if exists private.create_case_for_chat_report();
 drop function if exists private.create_case_for_handover_appeal();
