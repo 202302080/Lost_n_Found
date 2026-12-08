@@ -45,5 +45,7 @@ yarn-error.*
 # backend uploaded files
 backend/uploads/
 
+
+graphify-out/
 system.plans/
 demo_images/

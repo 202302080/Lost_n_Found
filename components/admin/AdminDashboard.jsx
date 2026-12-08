@@ -519,7 +519,7 @@ export default function AdminDashboard({ mode = "full" }) {
 											style={{ padding: 14, borderTopWidth: index === 0 ? 0 : 1, borderTopColor: C.line }}>
 											<View style={[ui.row, { gap: 6, flexWrap: "wrap", marginBottom: 7 }]}>
 												<CaseStatusBadge status={item.status} />
-												<CasePriorityBadge priority={item.priority} />
+												<CasePriorityBadge priority={item.priority} status={item.status} />
 												<CaseSourceBadge source={item.source_kind} />
 											</View>
 											<Text style={{ color: C.text, fontWeight: "700", fontSize: 15 }} numberOfLines={1}>

@@ -142,7 +142,7 @@ export default function AdminCase() {
       {loading && !payload && !denied ? <RequestDetailSkeleton /> : null}
       {!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={load} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Try again</Text></TouchableOpacity></View>}
       {payload && <>
-        <View style={[ui.row, { gap: 8, flexWrap: 'wrap', marginBottom: 14 }]}><CaseStatusBadge status={caseRow.status} /><CasePriorityBadge priority={caseRow.priority} /><CaseSourceBadge source={caseRow.source_kind} /></View>
+        <View style={[ui.row, { gap: 8, flexWrap: 'wrap', marginBottom: 14 }]}><CaseStatusBadge status={caseRow.status} /><CasePriorityBadge priority={caseRow.priority} status={caseRow.status} /><CaseSourceBadge source={caseRow.source_kind} /></View>
         <View style={[ui.card, { padding: 15 }]}>
           <Text style={{ color: C.text, fontSize: 18, fontWeight: '700' }}>{subject}</Text>
           <Text style={[ui.muted, { marginTop: 6, lineHeight: 20 }]}>Reported by {personName(payload.reporter, 'Unknown reporter')} · {new Date(caseRow.created_at).toLocaleString()}</Text>
@@ -151,7 +151,11 @@ export default function AdminCase() {
           {!!payload.claim && <Text style={[ui.muted, { marginTop: 4, lineHeight: 20, textTransform: 'capitalize' }]}>Request: {payload.claim.status}{payload.claim.post_type ? ` · ${payload.claim.post_type === 'found' ? 'Found' : 'Lost'} item` : ''}</Text>}
         </View>
 
-        <Section title="Reported content" subtitle={source ? `Report reason: ${source.reason || 'Not provided'}` : null}>
+        <Section title="Reported content">
+          {!!source && <View style={{ padding: 10, borderRadius: 6, backgroundColor: '#fdf8ef', borderLeftWidth: 3, borderLeftColor: '#b06b24', marginBottom: 12 }}>
+            <Text style={{ color: '#8b390d', fontSize: 11, fontWeight: '700', letterSpacing: 0.4 }}>REPORT REASON</Text>
+            <Text selectable style={{ color: C.text, fontSize: 15, lineHeight: 21, marginTop: 4 }}>{source.reason || 'Not provided'}</Text>
+          </View>}
           {source?.kind === 'post_report' && (source.post ? <>
             <Text style={{ color: C.text, fontWeight: '700', fontSize: 16 }}>{source.post.item}</Text>
             <Text style={[ui.muted, { marginTop: 4, textTransform: 'capitalize' }]}>{source.post.type} · {source.post.status}</Text>

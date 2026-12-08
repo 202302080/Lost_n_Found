@@ -5,7 +5,8 @@ export function CaseStatusBadge({ status }) {
   return <Badge label={caseStatusLabel[status] || status || 'Unknown'} tone={status === 'resolved' ? 'green' : status === 'in_review' ? 'orange' : 'grey'} />
 }
 
-export function CasePriorityBadge({ priority }) {
+export function CasePriorityBadge({ priority, status }) {
+  if (status === 'resolved') return null
   const tone = priority === 'urgent' ? 'red' : priority === 'high' ? 'orange' : priority === 'normal' ? 'green' : 'grey'
   return <Badge label={`${casePriorityLabel[priority] || priority || 'Normal'} priority`} tone={tone} />
 }
