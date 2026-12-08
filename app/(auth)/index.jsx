@@ -8,7 +8,7 @@ import AccountLoadError from '../../components/AccountLoadError'
 import Wordmark from '../../components/Wordmark'
 import AuthStatusBar from '../../components/AuthStatusBar'
 import { AUTH_ART, AUTH_SPLIT_ART_SHARE, AuthHero, authHeroLayout, isAuthSplit } from '../../components/AuthHero'
-import { StartupLoading } from '../../components/MotionUI'
+import { MotionPressable, StartupLoading } from '../../components/MotionUI'
 
 const PANEL_OVERLAP = 48
 
@@ -48,14 +48,10 @@ export default function Welcome() {
           </AuthHero>
 
           <View onLayout={event => { const next = Math.ceil(event.nativeEvent.layout.height); setPanelHeight(previous => previous === next ? previous : next) }} style={panelStyle}>
-            <View style={styles.headlineRow}>
-              <View style={styles.raysLeft} accessibilityElementsHidden importantForAccessibility="no"><View style={styles.rayOne} /><View style={styles.rayTwo} /><View style={styles.rayThree} /></View>
-              <Text style={styles.title}>Lost something?</Text>
-              <View style={styles.raysRight} accessibilityElementsHidden importantForAccessibility="no"><View style={styles.rayOne} /><View style={styles.rayTwo} /><View style={styles.rayThree} /></View>
-            </View>
+            <Text style={styles.title}>Lost something?</Text>
             <Text style={styles.tagline}>Find what’s lost. Return what’s found.</Text>
             <Text style={styles.description}>Connect with the CVSU community to reunite people with their belongings.</Text>
-            <Text style={styles.button} onPress={() => router.push('/register')} accessibilityRole="button">Get started</Text>
+            <MotionPressable containerStyle={{ width: '100%', maxWidth: 440 }} style={styles.button} onPress={() => router.push('/register')} accessibilityRole="button"><Text style={styles.buttonText}>Get started</Text></MotionPressable>
             <Text style={styles.account}>Already have an account?{'  '}
               <Text style={styles.login} onPress={() => router.push('/login')} accessibilityRole="link">Log in</Text>
             </Text>
@@ -74,17 +70,12 @@ const styles = StyleSheet.create({
   page: { backgroundColor: '#fff9f1' },
   pageSplit: { flexDirection: 'row', alignItems: 'stretch' },
   panelSplit: { flex: 1, marginTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingHorizontal: 32, justifyContent: 'center' },
-  panel: { marginTop: -PANEL_OVERLAP, backgroundColor: '#fff9f1', borderTopLeftRadius: 48, borderTopRightRadius: 48, paddingHorizontal: 24, paddingTop: 22, alignItems: 'center' },
-  headlineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  title: { color: '#14551e', fontFamily: 'Nunito_900Black', fontSize: 36, textAlign: 'center', letterSpacing: -0.5, flexShrink: 1 },
-  raysLeft: { width: 28, height: 30, marginRight: 4 },
-  raysRight: { width: 28, height: 30, marginLeft: 4, transform: [{ scaleX: -1 }] },
-  rayOne: { position: 'absolute', width: 18, height: 5, borderRadius: 5, backgroundColor: '#ff921f', left: 1, top: 3, transform: [{ rotate: '30deg' }] },
-  rayTwo: { position: 'absolute', width: 15, height: 5, borderRadius: 5, backgroundColor: '#ff921f', left: 0, top: 14, transform: [{ rotate: '4deg' }] },
-  rayThree: { position: 'absolute', width: 13, height: 5, borderRadius: 5, backgroundColor: '#ff921f', left: 12, top: -3, transform: [{ rotate: '60deg' }] },
-  tagline: { color: '#14551e', fontSize: 19, fontFamily: 'Nunito_900Black', textAlign: 'center', lineHeight: 26, marginTop: 8 },
-  description: { color: '#625a52', textAlign: 'center', fontFamily: 'Nunito_400Regular', fontSize: 17, lineHeight: 24, maxWidth: 340, marginTop: 18, marginBottom: 22 },
-  button: { overflow: 'hidden', width: '100%', maxWidth: 440, backgroundColor: '#12551c', color: '#fff', borderRadius: 40, fontFamily: 'Nunito_900Black', fontSize: 21, textAlign: 'center', paddingVertical: 16 },
+  panel: { marginTop: -PANEL_OVERLAP, backgroundColor: '#fff9f1', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, paddingTop: 26, alignItems: 'center' },
+  title: { color: '#14551e', fontFamily: 'Nunito_900Black', fontSize: 34, textAlign: 'center', letterSpacing: -0.5 },
+  tagline: { color: '#14551e', fontSize: 18, fontFamily: 'Nunito_700Bold', textAlign: 'center', lineHeight: 25, marginTop: 8 },
+  description: { color: '#625a52', textAlign: 'center', fontFamily: 'Nunito_400Regular', fontSize: 16, lineHeight: 23, maxWidth: 340, marginTop: 14, marginBottom: 22 },
+  button: { width: '100%', backgroundColor: '#12551c', borderRadius: 14, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingVertical: 14 },
+  buttonText: { color: '#fff9f1', fontFamily: 'Nunito_900Black', fontSize: 19 },
   account: { color: '#625a52', fontFamily: 'Nunito_400Regular', fontSize: 16, textAlign: 'center', marginTop: 18 },
   login: { color: '#14551e', fontFamily: 'Nunito_900Black' },
 })

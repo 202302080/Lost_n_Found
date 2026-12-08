@@ -10,7 +10,6 @@ import { CasePriorityBadge, CaseSourceBadge, CaseStatusBadge } from "./AdminBadg
 import { C, ui } from "../AppUI";
 import { PostListSkeleton } from "../MotionUI";
 import { useIsAdmin } from "../../hooks/useIsAdmin";
-import { useUser } from "../../hooks/useUser";
 import { useNotifications } from "../../contexts/NotificationsContext";
 import { auditActionLabel, caseSourceLabel } from "../../lib/admin";
 import { errorMessage } from "../../lib/errors";
@@ -64,14 +63,14 @@ function RangeSelector({ value, onChange }) {
 						style={{
 							flex: 1,
 							minHeight: 40,
-							borderRadius: 20,
+							borderRadius: 10,
 							borderWidth: 1,
 							borderColor: selected ? C.green : C.line,
 							backgroundColor: selected ? C.green : C.card,
 							alignItems: "center",
 							justifyContent: "center",
 						}}>
-						<Text style={{ color: selected ? "white" : C.text, fontWeight: "700", fontSize: 13 }}>{days} days</Text>
+						<Text style={{ color: selected ? "white" : C.text, fontWeight: "600", fontSize: 13 }}>{days} days</Text>
 					</TouchableOpacity>
 				);
 			})}
@@ -79,31 +78,19 @@ function RangeSelector({ value, onChange }) {
 	);
 }
 
-function StatCard({ icon, label, value, hint, tone = "green" }) {
-	const palette = {
-		green: { fg: C.green, bg: C.sage },
-		orange: { fg: "#8b390d", bg: C.orange },
-		red: { fg: "#a63429", bg: "#f4d9d6" },
-		grey: { fg: C.muted, bg: "#ececea" },
-	}[tone] || { fg: C.green, bg: C.sage };
+function StatCard({ label, value, hint, tone = "green" }) {
+	const accent = {
+		green: C.green,
+		orange: "#b06b24",
+		red: "#a63429",
+		grey: C.muted,
+	}[tone] || C.green;
 	return (
 		<View
 			accessibilityLabel={`${label}: ${value}${hint ? `. ${hint}` : ""}`}
-			style={[ui.card, { flexGrow: 1, flexBasis: 140, minWidth: 140, padding: 14, marginBottom: 0 }]}>
-			<View
-				style={{
-					width: 34,
-					height: 34,
-					borderRadius: 10,
-					backgroundColor: palette.bg,
-					alignItems: "center",
-					justifyContent: "center",
-					marginBottom: 10,
-				}}>
-				<Ionicons name={icon} size={18} color={palette.fg} />
-			</View>
-			<Text style={{ color: C.text, fontSize: 24, fontWeight: "800" }}>{value ?? 0}</Text>
-			<Text style={[ui.muted, { fontSize: 12, fontWeight: "600", marginTop: 2 }]}>{label}</Text>
+			style={[ui.card, { flexGrow: 1, flexBasis: 140, minWidth: 140, padding: 14, marginBottom: 0, borderTopWidth: 3, borderTopColor: accent }]}>
+			<Text style={[ui.muted, { fontSize: 12, fontWeight: "600" }]}>{label}</Text>
+			<Text style={{ color: C.text, fontSize: 24, fontWeight: "700", marginTop: 6 }}>{value ?? 0}</Text>
 			{!!hint && <Text style={[ui.muted, { fontSize: 11, marginTop: 4 }]}>{hint}</Text>}
 		</View>
 	);
@@ -229,7 +216,6 @@ export default function AdminDashboard({ mode = "full" }) {
 	const router = useRouter();
 	const insets = useSafeAreaInsets();
 	const L = useTabletLayout({ maxWidth: 868 });
-	const { user } = useUser();
 	const { unread } = useNotifications();
 	const { isAdmin, loading: adminLoading, error: adminError, refresh: refreshAdmin } = useIsAdmin();
 	const [range, setRange] = useState(30);
@@ -273,9 +259,6 @@ export default function AdminDashboard({ mode = "full" }) {
 	const claimsByStatus = payload?.claims_by_status || {};
 	const recentReports = payload?.recent_reports || [];
 	const recentActivity = payload?.recent_activity || [];
-	const displayName = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() || "CVSU user";
-	const hour = new Date().getHours();
-	const greeting = hour < 12 ? "Good morning," : hour < 18 ? "Good afternoon," : "Good evening,";
 	const waitingReports = (Number(totals.pending_reports) || 0) + (Number(totals.in_review_reports) || 0);
 
 	const stats = {
@@ -350,9 +333,6 @@ export default function AdminDashboard({ mode = "full" }) {
 			subtitle: "Review requests and initial responses.",
 			onPress: () => router.push("/(dashboard)/admin/requests"),
 		},
-		{ icon: "notifications-outline", title: "Notifications", subtitle: "Announcements and delivery status.", badge: "Soon" },
-		{ icon: "bar-chart-outline", title: "Reports", subtitle: "Summaries, exports and trends.", badge: "Soon" },
-		{ icon: "lock-closed-outline", title: "Security", subtitle: "Sessions, logins and suspicious activity.", badge: "Soon" },
 		{
 			icon: "list-outline",
 			title: "Audit log",
@@ -370,73 +350,48 @@ export default function AdminDashboard({ mode = "full" }) {
 				L.contentStyle,
 			]}>
 			{compact ? (
-				<>
-					<View style={[ui.row, { marginBottom: 14, gap: 12, minHeight: 56 }]}>
-						<View style={{ flex: 1, minWidth: 0 }}>
-							<Text style={{ color: C.muted, fontSize: 14 }}>{greeting}</Text>
-							<View style={[ui.row, { gap: 8, flexWrap: "wrap", marginTop: 3 }]}>
-								<Text accessibilityRole="header" style={[ui.title, { fontSize: 24, flexShrink: 1 }]} numberOfLines={2}>
-									{displayName}
+				<View style={[ui.row, { marginBottom: 16, gap: 12, minHeight: 48 }]}>
+					<Text accessibilityRole="header" style={[ui.title, { flex: 1 }]}>
+						Overview
+					</Text>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel={unread > 0 ? `Alerts, ${unread} unread` : "Alerts"}
+						onPress={() => router.navigate("/(dashboard)/notifications")}
+						android_ripple={{ color: "#20573324", borderless: false }}
+						style={({ pressed }) => ({
+							width: 48,
+							height: 48,
+							borderRadius: 24,
+							overflow: "hidden",
+							alignItems: "center",
+							justifyContent: "center",
+							backgroundColor: pressed ? "#20573314" : "transparent",
+						})}>
+						<Ionicons name="notifications-outline" size={24} color={C.green} />
+						{unread > 0 && (
+							<View
+								style={{
+									position: "absolute",
+									top: 3,
+									right: 2,
+									minWidth: 18,
+									height: 18,
+									paddingHorizontal: 3,
+									borderRadius: 9,
+									backgroundColor: "#b84230",
+									alignItems: "center",
+									justifyContent: "center",
+								}}>
+								<Text allowFontScaling={false} style={{ color: "white", fontSize: 10, fontWeight: "700" }}>
+									{unread > 99 ? "99+" : unread}
 								</Text>
-								<View
-									style={{
-										backgroundColor: C.sage,
-										borderRadius: 8,
-										paddingHorizontal: 9,
-										paddingVertical: 4,
-										alignSelf: "center",
-									}}>
-									<Text style={{ color: C.green, fontWeight: "700", fontSize: 11 }}>ADMINISTRATOR</Text>
-								</View>
 							</View>
-						</View>
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel={unread > 0 ? `Alerts, ${unread} unread` : "Alerts"}
-							onPress={() => router.navigate("/(dashboard)/notifications")}
-							android_ripple={{ color: "#20573324", borderless: false }}
-							style={({ pressed }) => ({
-								width: 48,
-								height: 48,
-								borderRadius: 24,
-								overflow: "hidden",
-								alignItems: "center",
-								justifyContent: "center",
-								backgroundColor: pressed ? "#20573314" : "transparent",
-							})}>
-							<Ionicons name="notifications-outline" size={25} color={C.green} />
-							{unread > 0 && (
-								<View
-									style={{
-										position: "absolute",
-										top: 3,
-										right: 2,
-										minWidth: 18,
-										height: 18,
-										paddingHorizontal: 3,
-										borderRadius: 9,
-										backgroundColor: "#b84230",
-										alignItems: "center",
-										justifyContent: "center",
-									}}>
-									<Text allowFontScaling={false} style={{ color: "white", fontSize: 10, fontWeight: "700" }}>
-										{unread > 99 ? "99+" : unread}
-									</Text>
-								</View>
-							)}
-						</Pressable>
-					</View>
-					<Text style={[ui.muted, { lineHeight: 21, marginBottom: 16 }]}>
-						Live counts, trends and recent activity. Only administrators can see this overview.
-					</Text>
-				</>
+						)}
+					</Pressable>
+				</View>
 			) : (
-				<>
-					<PageHeader title="Administration" onBack={goBack} />
-					<Text style={[ui.muted, { lineHeight: 21, marginBottom: 16 }]}>
-						A live view of Found IT! accounts, reports, requests and recovery. Only administrators can open this area.
-					</Text>
-				</>
+				<PageHeader title="Administration" onBack={goBack} />
 			)}
 			{!!adminError && (
 				<Text style={ui.error} accessibilityLiveRegion="polite">
@@ -637,7 +592,7 @@ export default function AdminDashboard({ mode = "full" }) {
 								</TouchableOpacity>
 							) : (
 								<>
-									<SectionTitle subtitle="Moderation, items, requests and accounts are available now. The remaining tools arrive in later phases.">
+									<SectionTitle subtitle="Moderation, accounts, items, requests and audit logs.">
 										Administrator tools
 									</SectionTitle>
 									<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>

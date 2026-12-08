@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AdminActionTile from "../../../components/admin/AdminActionTile";
 import { C, ui } from "../../../components/AppUI";
 import { useIsAdmin } from "../../../hooks/useIsAdmin";
-import { useUser } from "../../../hooks/useUser";
 import { useTabletLayout } from "../../../lib/tabletLayout";
 
 function SectionTitle({ children, subtitle }) {
@@ -21,14 +20,10 @@ function SectionTitle({ children, subtitle }) {
 export default function Actions() {
 	const router = useRouter();
 	const insets = useSafeAreaInsets();
-	const { user } = useUser();
 	const { isAdmin, loading } = useIsAdmin();
 	const { contentStyle } = useTabletLayout({ maxWidth: 868 });
 	// Members have no Actions tab. Keep the route safe if it is opened directly.
 	if (!loading && !isAdmin) return <Redirect href="/(dashboard)/feed" />;
-	const displayName = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() || "CVSU user";
-	const hour = new Date().getHours();
-	const greeting = hour < 12 ? "Good morning," : hour < 18 ? "Good afternoon," : "Good evening,";
 	const administration = [
 		{
 			icon: "grid-outline",
@@ -100,11 +95,9 @@ export default function Actions() {
 		<ScrollView
 			style={ui.page}
 			contentContainerStyle={[ui.content, { paddingTop: 18, paddingBottom: Math.max(insets.bottom, 24), flexGrow: 1 }, contentStyle]}>
-			<Text style={{ color: C.muted, fontSize: 14 }}>{greeting}</Text>
-			<Text accessibilityRole="header" style={[ui.title, { fontSize: 24, marginTop: 3 }]}>
-				{displayName}
+			<Text accessibilityRole="header" style={ui.title}>
+				Administrator actions
 			</Text>
-			<Text style={[ui.muted, { lineHeight: 21, marginTop: 6 }]}>Moderation, member tools and quick links. Choose where to go next.</Text>
 			<SectionTitle subtitle="The current state of the app, reports waiting for review and account access.">Moderation</SectionTitle>
 			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
 				{administration.map((item) => (

@@ -93,7 +93,7 @@ export function AuthNotice({ children, error = false }) {
 }
 
 export const authStyles = StyleSheet.create({
-  button: { backgroundColor: '#14551e', borderRadius: 32, alignItems: 'center', justifyContent: 'center', minHeight: 54, marginTop: 18 },
+  button: { backgroundColor: '#14551e', borderRadius: 14, alignItems: 'center', justifyContent: 'center', minHeight: 54, marginTop: 18 },
   buttonText: { color: '#fff9f1', fontSize: 20, fontFamily: 'Nunito_900Black' },
   link: { color: '#14551e', fontSize: 15, fontFamily: 'Nunito_900Black' },
   forgot: { alignSelf: 'flex-end', paddingVertical: 8 },
@@ -111,8 +111,8 @@ const styles = StyleSheet.create({
   panelContent: { width: '100%', maxWidth: 560, alignSelf: 'center' },
   pageSplit: { flexDirection: 'row', alignItems: 'stretch' },
   panelSplit: { flex: 1, marginTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingHorizontal: 32, justifyContent: 'center' },
-  panel: { marginTop: -PANEL_OVERLAP, backgroundColor: '#fff9f1', borderTopLeftRadius: 42, borderTopRightRadius: 42, paddingHorizontal: 24, paddingTop: 28 },
-  field: { flexShrink: 0, marginBottom: 10, borderRadius: 25, backgroundColor: '#f3ede4', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
+  panel: { marginTop: -PANEL_OVERLAP, backgroundColor: '#fff9f1', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, paddingTop: 28 },
+  field: { flexShrink: 0, marginBottom: 10, borderRadius: 14, backgroundColor: '#f3ede4', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
   input: { flex: 1, minWidth: 0, color: '#292622', fontFamily: Platform.OS === 'android' ? 'sans-serif' : 'Nunito_400Regular', fontSize: 15, paddingVertical: 0, paddingHorizontal: 12, textAlignVertical: 'center', includeFontPadding: false },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginTop: 2, marginBottom: 6 },
   noticeError: { backgroundColor: '#fbe4df' },

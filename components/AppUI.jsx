@@ -4,16 +4,31 @@ import { Ionicons } from '@expo/vector-icons'
 export const C = { bg: '#f9f6f1', card: '#fcfaf7', group: '#f0f0eb', green: '#205733', text: '#191d1c', muted: '#656963', line: '#d6d6d2', orange: '#ffdfc7', sage: '#e5ecd9' }
 export const ui = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg }, content: { width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 24 },
-  title: { fontSize: 25, fontWeight: '700', color: C.text }, heading: { fontSize: 20, fontWeight: '700', color: C.text }, muted: { color: C.muted, fontSize: 14 },
+  title: { fontSize: 24, fontWeight: '700', letterSpacing: -0.3, color: C.text }, heading: { fontSize: 18, fontWeight: '600', color: C.text }, muted: { color: C.muted, fontSize: 14 },
   input: { borderColor: C.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 48, paddingVertical: 9, color: C.text, backgroundColor: C.card, fontSize: 15 },
-  label: { color: C.text, fontWeight: '700', marginBottom: 6, marginTop: 10 }, button: { minHeight: 48, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: C.green, paddingHorizontal: 16 },
+  label: { color: C.text, fontWeight: '600', marginBottom: 6, marginTop: 10 }, button: { minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.green, paddingHorizontal: 16 },
   buttonText: { color: 'white', fontWeight: '700', fontSize: 15 }, outline: { minHeight: 48, borderWidth: 1, borderColor: C.line, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
-  card: { backgroundColor: C.card, borderRadius: 14, padding: 10, borderWidth: 1, borderColor: '#e9e5df', marginBottom: 12 }, row: { flexDirection: 'row', alignItems: 'center' },
+  card: { backgroundColor: C.card, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#e9e5df', marginBottom: 12 }, row: { flexDirection: 'row', alignItems: 'center' },
   error: { color: '#a63429', fontSize: 14, marginVertical: 8 },
 })
-export function Badge({ label, type }) {
-  const bg = type === 'lost' ? C.orange : type === 'returned' ? '#ececea' : C.sage
-  return <View style={{ backgroundColor: bg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, alignSelf: 'flex-start' }}><Text style={{ fontSize: 11, fontWeight: '700', color: type === 'lost' ? '#8b390d' : '#245532' }}>{label.toUpperCase()}</Text></View>
+const BADGE_TONES = {
+  green: { bg: C.sage, fg: C.green },
+  orange: { bg: C.orange, fg: '#8b390d' },
+  red: { bg: '#f4d9d6', fg: '#a63429' },
+  grey: { bg: '#ececea', fg: '#555a54' },
+}
+export function Badge({ label, type, tone }) {
+  const resolved = tone || (type === 'lost' ? 'orange' : type === 'returned' ? 'grey' : 'green')
+  const style = BADGE_TONES[resolved] || BADGE_TONES.grey
+  return <View style={{ backgroundColor: style.bg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, alignSelf: 'flex-start' }}><Text style={{ fontSize: 11, fontWeight: '600', letterSpacing: 0.3, color: style.fg }}>{String(label || '').toUpperCase()}</Text></View>
+}
+export function EmptyState({ icon, title, description, actionLabel, onAction }) {
+  return <View style={{ flex: 1, minHeight: 240, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 }}>
+    {!!icon && <Ionicons name={icon} size={32} color={C.muted} style={{ marginBottom: 12 }} />}
+    <Text style={[ui.heading, { fontSize: 18, textAlign: 'center' }]}>{title}</Text>
+    {!!description && <Text style={[ui.muted, { textAlign: 'center', lineHeight: 21, marginTop: 6, maxWidth: 320 }]}>{description}</Text>}
+    {!!actionLabel && !!onAction && <TouchableOpacity accessibilityRole="button" onPress={onAction} style={[ui.button, { minHeight: 44, marginTop: 18, paddingHorizontal: 24 }]}><Text style={ui.buttonText}>{actionLabel}</Text></TouchableOpacity>}
+  </View>
 }
 export function PostRow({ post, onPress, children, cardStyle }) {
   return <View style={[ui.card, cardStyle]}><TouchableOpacity style={[ui.row, { alignItems: 'center' }]} onPress={onPress} accessibilityRole="button">
