@@ -3,12 +3,13 @@ import { FlatList, ScrollView, Text, TextInput, TouchableOpacity, View } from 'r
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
-import { PageHeader } from '../AccountUI'
+import { Avatar, PageHeader } from '../AccountUI'
 import { AdminRoleBadge, RestrictionBadge, VerificationBadge } from './AdminBadges'
 import { C, ui } from '../AppUI'
 import { PostListSkeleton } from '../MotionUI'
 import { useIsAdmin } from '../../hooks/useIsAdmin'
 import { USER_FILTERS, personName, userFilterLabel } from '../../lib/admin'
+import { imageUrl } from '../../lib/data'
 import { errorMessage } from '../../lib/errors'
 import { useTabletLayout } from '../../lib/tabletLayout'
 import { supabase } from '../../lib/supabase'
@@ -50,7 +51,20 @@ export default function UserDirectory() {
       if (err) throw err
       if (request !== revision.current) return
       const rows = data || []
-      setItems(previous => next ? [...previous, ...rows] : rows)
+      let enriched = rows
+      if (rows.length > 0) {
+        const { data: profileRows } = await supabase.from('profiles').select('id,avatar_path').in('id', rows.map(row => row.id))
+        if (request !== revision.current) return
+        if (profileRows?.length) {
+          const pathById = Object.fromEntries(profileRows.map(row => [row.id, row.avatar_path]))
+          enriched = await Promise.all(rows.map(async row => ({
+            ...row,
+            avatarUrl: pathById[row.id] ? await imageUrl('avatars', pathById[row.id]) : null,
+          })))
+          if (request !== revision.current) return
+        }
+      }
+      setItems(previous => next ? [...previous, ...enriched] : enriched)
       if (!next) setTotal(rows[0]?.total_count || 0)
       setPage(next); setMore(rows.length === PAGE_SIZE)
     } catch (e) { if (request === revision.current) setError(errorMessage(e, 'Could not load accounts. Please try again.')) }
@@ -85,7 +99,7 @@ export default function UserDirectory() {
       const name = personName(item)
       return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${name}, ${item.email || 'no email'}`} onPress={() => router.push({ pathname: '/(dashboard)/admin/users/[id]', params: { id: item.id } })} style={[ui.card, { padding: 14 }]}>
         <View style={[ui.row, { gap: 10 }]}>
-          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="person" size={20} color={C.green} /></View>
+          <Avatar uri={item.avatarUrl} size={40} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: C.text, fontWeight: '700', fontSize: 16 }} numberOfLines={1}>{name}</Text>
             <Text style={[ui.muted, { fontSize: 13, marginTop: 2 }]} numberOfLines={1}>{item.email || 'No email on file'}</Text>

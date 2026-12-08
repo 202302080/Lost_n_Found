@@ -79,16 +79,20 @@ function RangeSelector({ value, onChange }) {
 }
 
 function StatCard({ label, value, hint, tone = "green" }) {
-	const accent = {
-		green: C.green,
-		orange: "#b06b24",
-		red: "#a63429",
-		grey: C.muted,
-	}[tone] || C.green;
+	const accent =
+		{
+			green: C.green,
+			orange: "#b06b24",
+			red: "#a63429",
+			grey: C.muted,
+		}[tone] || C.green;
 	return (
 		<View
 			accessibilityLabel={`${label}: ${value}${hint ? `. ${hint}` : ""}`}
-			style={[ui.card, { flexGrow: 1, flexBasis: 140, minWidth: 140, padding: 14, marginBottom: 0, borderTopWidth: 3, borderTopColor: accent }]}>
+			style={[
+				ui.card,
+				{ flexGrow: 1, flexBasis: 140, minWidth: 140, padding: 14, marginBottom: 0, borderTopWidth: 3, borderTopColor: accent },
+			]}>
 			<Text style={[ui.muted, { fontSize: 12, fontWeight: "600" }]}>{label}</Text>
 			<Text style={{ color: C.text, fontSize: 24, fontWeight: "700", marginTop: 6 }}>{value ?? 0}</Text>
 			{!!hint && <Text style={[ui.muted, { fontSize: 11, marginTop: 4 }]}>{hint}</Text>}
@@ -417,11 +421,6 @@ export default function AdminDashboard({ mode = "full" }) {
 			{!denied && (
 				<>
 					<RangeSelector value={range} onChange={setRange} />
-					{loading && !!payload && (
-						<Text style={[ui.muted, { fontSize: 12, marginBottom: 10 }]} accessibilityLiveRegion="polite">
-							Refreshing overview...
-						</Text>
-					)}
 					{!!error && (
 						<View>
 							<Text style={ui.error} accessibilityLiveRegion="polite">
@@ -592,9 +591,7 @@ export default function AdminDashboard({ mode = "full" }) {
 								</TouchableOpacity>
 							) : (
 								<>
-									<SectionTitle subtitle="Moderation, accounts, items, requests and audit logs.">
-										Administrator tools
-									</SectionTitle>
+									<SectionTitle subtitle="Moderation, accounts, items, requests and audit logs.">Administrator tools</SectionTitle>
 									<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
 										{tools.map((tool) => (
 											<AdminActionTile key={tool.title} {...tool} />
