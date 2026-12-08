@@ -53,7 +53,8 @@ export default function Profile() {
         <AccountRow icon="shield-check-outline" title="Moderation queue" subtitle="Review reports and handover requests" onPress={() => router.push('/(dashboard)/admin/moderation')} />
         <AccountRow icon="cube-outline" title="Items" subtitle="Search and moderate item reports" onPress={() => router.push('/(dashboard)/admin/items')} />
         <AccountRow icon="swap-horizontal-outline" title="Requests" subtitle="Review requests and initial responses" onPress={() => router.push('/(dashboard)/admin/requests')} />
-        <AccountRow icon="tools" title="Administrator tools" subtitle="Dashboard tools and upcoming modules" onPress={() => router.push('/(dashboard)/admin')} last />
+        <AccountRow icon="list-outline" title="Audit log" subtitle="Every administrative action" onPress={() => router.push('/(dashboard)/admin/audit')} />
+        <AccountRow icon="tools" title="Administrator tools" subtitle="Remaining administration modules" onPress={() => router.push('/(dashboard)/admin')} last />
       </Section>}
       {!!adminError && <View style={[ui.card, { padding: 15, marginTop: 16, borderColor: '#e7c4bf' }]}><Text style={{ color: C.text, fontWeight: '700' }}>Could not check administrator access</Text><Text style={[ui.muted, { marginTop: 4, lineHeight: 19 }]}>{adminError}</Text><TouchableOpacity accessibilityRole="button" onPress={refreshAdmin} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Check again</Text></TouchableOpacity></View>}
       <Section title="Your activity">
