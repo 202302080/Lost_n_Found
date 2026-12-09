@@ -43,19 +43,17 @@ async function main() {
     assert.equal(await status(walletClaim), 'accepted')
     await actor(db, poster); await db.query('delete from public.user_blocks where blocker_id=$1', [poster])
 
-    // Verification note is recorded only on success; receipt note on completion.
-    await actor(db, requester); const issued = (await db.query('select * from public.generate_handover_code($1)', [walletClaim])).rows[0]
+    // The owner's note waits with the code; both notes are posted only when the finder verifies it.
+    await actor(db, requester); const issued = (await db.query('select * from public.generate_handover_code($1,$2,$3)', [walletClaim, await proofFor(db, requester, walletClaim), 'Got it, thank you!'])).rows[0]
     await actor(db, poster)
     const wrong = issued.code === '000000' ? '000001' : '000000'
-    assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3,$4)', [walletClaim, wrong, await proofFor(db, poster, walletClaim), 'Handed it over']), 'invalid')
+    assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [walletClaim, wrong, 'Handed it over']), 'invalid')
     assert.equal((await notes(walletClaim)).filter(note => note.action_kind).length, 0, 'failed verification leaves no note')
     await actor(db, poster)
-    assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3,$4)', [walletClaim, issued.code, await proofFor(db, poster, walletClaim), 'You gago, here it is']), 'verified')
-    await actor(db, requester)
-    assert.equal(await scalar(db, 'select public.complete_handover_with_note($1,$2)', [walletClaim, 'Got it, thank you!']), 'completed')
+    assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [walletClaim, issued.code, 'You gago, here it is']), 'completed')
     assert.deepEqual((await notes(walletClaim)).filter(note => note.action_kind), [
-      { sender_id: poster, body: 'You ****, here it is', action_kind: 'handover_verified' },
       { sender_id: requester, body: 'Got it, thank you!', action_kind: 'handover_completed' },
+      { sender_id: poster, body: 'You ****, here it is', action_kind: 'handover_verified' },
     ])
     await admin(db); assert.equal(await scalar(db, 'select count(*)::int from private.claim_message_rate_events'), events, 'notes are not chat rate events')
     assert.equal(await scalar(db, `select status from public.posts where id=$1`, [wallet]), 'returned')
@@ -72,7 +70,7 @@ async function main() {
     await act(keys, 'reject', null); assert.equal(await status(keys), 'rejected')
 
     await admin(db)
-    for (const fn of ['transition_post_claim_with_note(uuid,text,text)', 'complete_handover_with_note(uuid,text)', 'verify_handover_code(uuid,text,text,text[],text)']) assert.equal(await scalar(db, `select has_function_privilege('anon','public.${fn}','EXECUTE')`), false, fn)
+    for (const fn of ['transition_post_claim_with_note(uuid,text,text)', 'complete_handover_with_note(uuid,text)', 'verify_handover_code(uuid,text,text,text)', 'generate_handover_code(uuid,text[],text)']) assert.equal(await scalar(db, `select has_function_privilege('anon','public.${fn}','EXECUTE')`), false, fn)
     assert.equal(await scalar(db, `select has_function_privilege('authenticated','private.add_action_note(uuid,text,text)','EXECUTE')`), false)
     console.log('Action notes: accept, decline, cancel, verification and receipt notes, atomic rollback, length, blocks, limits, word filter and rate exemption passed.')
   } finally { await db.close() }

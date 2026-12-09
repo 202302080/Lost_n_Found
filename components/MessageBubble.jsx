@@ -7,8 +7,8 @@ const ACTION_LABELS = {
   accepted: ['checkmark-circle-outline', 'Accepted the request'],
   declined: ['close-circle-outline', 'Declined the request'],
   cancelled: ['ban-outline', 'Cancelled'],
-  handover_verified: ['swap-horizontal-outline', 'Confirmed the handover'],
-  handover_completed: ['bag-check-outline', 'Confirmed receipt'],
+  handover_verified: ['swap-horizontal-outline', 'Handed over the item'],
+  handover_completed: ['bag-check-outline', 'Received the item'],
 }
 export default function MessageBubble({ message, mine, sender, onReport }) {
   return <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '84%', marginBottom: 10, borderRadius: 15, borderWidth: 1, borderColor: mine ? C.sage : C.line, backgroundColor: mine ? C.sage : C.card, paddingHorizontal: 13, paddingVertical: 10 }}>

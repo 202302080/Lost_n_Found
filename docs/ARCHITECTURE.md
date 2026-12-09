@@ -89,17 +89,16 @@ sequenceDiagram
     App->>DB: create_post_claim_with_contact
     DB-->>DB: insert notification for poster
     P->>App: Accept
-    App->>DB: transition_post_claim(accepted)
+    App->>DB: transition_post_claim_with_note(accept, optional message)
     Note over R,P: Private chat via send_claim_message<br/>(rate limited, word filter, block checks)<br/>Contact details via get_accepted_request_contact
-    App->>DB: generate_handover_code (recipient)
+    Note over R,P: Proof of meetup: the owner (who lost the item)<br/>takes 1–3 photos at the meetup
+    App->>DB: upload meetup photos (handover-proofs bucket, owner only)
+    App->>DB: generate_handover_code + photo paths (owner)
     DB-->>App: QR token + 6-digit code (stored hashed, 10 min)
-    App->>DB: upload 1–3 proof photos (handover-proofs bucket)
-    App->>DB: verify_handover_code + proof paths (giver scans/enters)
-    DB-->>DB: record proof atomically, then lock it
-    App->>DB: complete_handover (recipient confirms)
+    App->>DB: verify_handover_code (finder scans/enters)
+    DB-->>DB: lock photos, post messages,<br/>request completed, post → returned
     DB-->>RT: post_claims UPDATE
     RT-->>App: both screens update
-    DB-->>DB: post status → returned
 ```
 
 ## Notifications and push

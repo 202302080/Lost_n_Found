@@ -71,7 +71,7 @@ async function database() { const db = new PGlite({ extensions: { pgcrypto } });
 async function scalar(db, sql, params = []) { const result = await db.query(sql, params); return Object.values(result.rows[0] || {})[0] }
 async function actor(db, id) { await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]); await db.exec('set role authenticated') }
 async function admin(db) { await db.exec('reset role') }
-// Simulates the giver's proof upload; returns the path array verify_handover_code needs.
+// Simulates the owner's meetup photo upload; returns the path array generate_handover_code needs.
 async function proofFor(db, actorId, claimId) {
   await admin(db)
   const name = `${actorId}/${claimId}/${require('node:crypto').randomUUID()}.jpg`
@@ -125,20 +125,19 @@ async function exercise(db) {
   await actor(db, requester)
   assert.equal((await db.query('select * from public.list_my_chat_reports(0)')).rows.length, 0, 'reported user must not see reporter history')
   assert.equal((await db.query('select * from public.get_request_counterparty_contact($1)', [claim])).rows[0].contact, '09111111111')
-  const issued = (await db.query('select * from public.generate_handover_code($1)', [claim])).rows[0]
+  const issued = (await db.query('select * from public.generate_handover_code($1,$2)', [claim, await proofFor(db, requester, claim)])).rows[0]
   assert.match(issued.code, /^\d{6}$/); assert.match(issued.token, /^[0-9a-f]{64}$/)
   const status = (await db.query('select * from public.get_handover_code_status($1)', [claim])).rows[0]
   assert.equal(new Date(status.expires_at).getTime(), new Date(issued.expires_at).getTime())
   assert.equal(new Date(status.next_available_at).getTime() - new Date(status.expires_at).getTime(), 300000)
-  assert.deepEqual(Object.keys(status).sort(), ['expires_at', 'next_available_at', 'server_time', 'verified'])
+  assert.deepEqual(Object.keys(status).sort(), ['expires_at', 'next_available_at', 'proof_count', 'server_time', 'verified'])
   await assert.rejects(db.query('select * from public.generate_handover_code($1)', [claim]), /HANDOVER_CODE_WAIT/)
   await actor(db, poster)
   const wrongCode = issued.code === '000000' ? '000001' : '000000'
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [claim, wrongCode, await proofFor(db, poster, claim)]), 'invalid')
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [claim, issued.code, await proofFor(db, poster, claim)]), 'verified')
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [claim, issued.code, await proofFor(db, poster, claim)]), 'expired')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [claim, wrongCode]), 'invalid')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [claim, issued.code]), 'completed')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [claim, issued.code]), 'expired')
   await actor(db, requester)
-  assert.equal(await scalar(db, 'select public.complete_handover($1)', [claim]), 'completed')
   assert.equal((await db.query('select * from public.get_request_counterparty_contact($1)', [claim])).rows.length, 0, 'completed request must not reveal contact')
   await admin(db)
   assert.equal(await scalar(db, 'select status from public.posts where id=$1', [post]), 'returned')
@@ -148,11 +147,9 @@ async function exercise(db) {
   await actor(db, requester)
   const lostClaim = await scalar(db, `select public.create_post_claim_with_contact($1,'I found your keyring','09222222222','Requester account')`, [lostPost])
   await actor(db, poster); await db.query(`select public.transition_post_claim($1,'accept')`, [lostClaim])
-  const qr = (await db.query('select * from public.generate_handover_code($1)', [lostClaim])).rows[0]
+  const qr = (await db.query('select * from public.generate_handover_code($1,$2)', [lostClaim, await proofFor(db, poster, lostClaim)])).rows[0]
   await actor(db, requester)
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,null,$2,$3)', [lostClaim, qr.token, await proofFor(db, requester, lostClaim)]), 'verified')
-  await actor(db, poster)
-  assert.equal(await scalar(db, 'select public.complete_handover($1)', [lostClaim]), 'completed')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,null,$2)', [lostClaim, qr.token]), 'completed')
 
   // Brute-force limits survive replacing the code and cancellation hides contacts.
   await admin(db)
@@ -160,11 +157,11 @@ async function exercise(db) {
   await actor(db, outsider)
   const thirdClaim = await scalar(db, `select public.create_post_claim_with_contact($1,'This looks like my bag','09333333333','Other account')`, [thirdPost])
   await actor(db, poster); await db.query(`select public.transition_post_claim($1,'accept')`, [thirdClaim])
-  await actor(db, outsider); const first = (await db.query('select * from public.generate_handover_code($1)', [thirdClaim])).rows[0]
+  const first = (await db.query('select * from public.generate_handover_code($1,$2)', [thirdClaim, await proofFor(db, outsider, thirdClaim)])).rows[0]
   await actor(db, poster)
   const wrong = first.code === '999999' ? '999998' : '999999'
   // This giver already had one failed attempt above.
-  for (let i = 0; i < 4; i++) assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [thirdClaim, wrong, await proofFor(db, poster, thirdClaim)]), 'invalid')
+  for (let i = 0; i < 4; i++) assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [thirdClaim, wrong]), 'invalid')
   await admin(db)
   await db.query(`update private.handover_codes set expires_at=now()-interval '1 minute' where claim_id=$1`, [thirdClaim])
   await db.query(`update private.handover_issuance set issued_at=now()-interval '11 minutes' where claim_id=$1`, [thirdClaim])
@@ -175,15 +172,14 @@ async function exercise(db) {
   await db.query(`update private.handover_issuance set issued_at=now()-interval '16 minutes' where claim_id=$1`, [thirdClaim])
   await actor(db, outsider); const replacement = (await db.query('select * from public.generate_handover_code($1)', [thirdClaim])).rows[0]
   await actor(db, poster)
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [thirdClaim, replacement.code, await proofFor(db, poster, thirdClaim)]), 'rate_limited')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [thirdClaim, replacement.code]), 'rate_limited')
   await db.query(`select public.transition_post_claim($1,'cancel')`, [thirdClaim])
   assert.equal((await db.query('select * from public.get_request_counterparty_contact($1)', [thirdClaim])).rows.length, 0)
   await admin(db)
   assert.equal(await scalar(db, 'select count(*)::int from private.handover_codes where claim_id=$1', [thirdClaim]), 0)
   await actor(db, outsider); await db.query('select public.request_claim_reopen($1)', [thirdClaim])
   await actor(db, poster); await db.query('select public.respond_claim_reopen($1,true)', [thirdClaim])
-  await actor(db, outsider)
-  await assert.rejects(db.query('select * from public.generate_handover_code($1)', [thirdClaim]), /HANDOVER_CODE_WAIT/)
+  await assert.rejects(db.query('select * from public.generate_handover_code($1,$2)', [thirdClaim, await proofFor(db, outsider, thirdClaim)]), /HANDOVER_CODE_WAIT/)
   await admin(db)
 }
 

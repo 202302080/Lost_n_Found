@@ -125,7 +125,7 @@ export default function AdminRequest() {
           <Fact label="Code verified" value={handover.verified_at ? new Date(handover.verified_at).toLocaleString() : 'Not verified'} />
           <Fact label="Receipt" value={receipt} />
         </DetailSection>
-        <HandoverProofs claimId={typeof id === 'string' ? id : null} giverName="the giver" />
+        <HandoverProofs claimId={typeof id === 'string' ? id : null} />
 
         <DetailSection title="Admin activity">
           {recentAudit.length === 0 && <Text style={ui.muted}>No administrative actions yet.</Text>}

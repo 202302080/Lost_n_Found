@@ -45,13 +45,13 @@ async function main() {
     await actor(db, poster); await db.query(`select public.transition_post_claim($1,'accept')`, [claim])
     await actor(db, requester); assert.ok(await scalar(db, `select public.send_claim_message($1,'Accepted message')`, [claim]))
     await actor(db, outsider); await assert.rejects(db.query(`select public.send_claim_message($1,'Not a participant')`, [claim]), /Request not found/)
-    await actor(db, requester); const code = (await db.query('select * from public.generate_handover_code($1)', [claim])).rows[0]
+    await actor(db, requester); const code = (await db.query('select * from public.generate_handover_code($1,$2)', [claim, await proofFor(db, requester, claim)])).rows[0]
     await actor(db, poster); await db.query('insert into public.user_blocks(blocker_id,blocked_id) values ($1,$2)', [poster,requester])
     assert.equal(await scalar(db,'select public.get_claim_safety_state($1)',[claim]), true)
-    await assert.rejects(db.query('select public.verify_handover_code($1,$2,null,$3)', [claim,code.code,await proofFor(db,poster,claim)]), /Communication is unavailable/)
+    await assert.rejects(db.query('select public.verify_handover_code($1,$2,null)', [claim,code.code]), /Communication is unavailable/)
     assert.equal(await scalar(db, `select has_function_privilege('authenticated','public.verify_handover_code_unguarded(uuid,text,text)','EXECUTE')`), false)
     await db.query('delete from public.user_blocks where blocker_id=$1 and blocked_id=$2', [poster,requester])
-    assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [claim,code.code,await proofFor(db,poster,claim)]), 'expired')
+    assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [claim,code.code]), 'expired')
     await db.query('insert into public.user_blocks(blocker_id,blocked_id) values ($1,$2)', [poster,requester])
     await actor(db, requester)
     await assert.rejects(db.query('select * from public.get_handover_code_status($1)',[claim]), /Communication is unavailable/)
