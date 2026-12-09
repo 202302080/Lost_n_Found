@@ -487,13 +487,53 @@ export default function AdminCase() {
 							{!!contactError && <Text style={[ui.error, { marginBottom: 8 }]}>{contactError}</Text>}
 							{contacts ? (
 								<>
-									<Text style={[ui.muted, { fontSize: 12, fontWeight: "700", letterSpacing: 0.4 }]}>REPORTER</Text>
-									<Fact label="Contact number" value={contacts.reporter_contact} />
-									<Fact label="Messenger" value={contacts.reporter_messenger} />
+									{payload.reporter?.id ? (
+										<TouchableOpacity
+											accessibilityRole="button"
+											accessibilityLabel={`Open profile for reporter ${personName(payload.reporter)}`}
+											onPress={() => openUser(payload.reporter.id)}
+											style={{ minHeight: 44 }}
+										>
+											<View style={[ui.row, { justifyContent: "space-between", gap: 8 }]}>
+												<Text style={[ui.muted, { fontSize: 12, fontWeight: "700", letterSpacing: 0.4 }]}>
+													REPORTER · {personName(payload.reporter)}
+												</Text>
+												<Text style={{ color: C.green, fontSize: 12, fontWeight: "700" }}>View profile</Text>
+											</View>
+											<Fact label="Contact number" value={contacts.reporter_contact} />
+											<Fact label="Messenger" value={contacts.reporter_messenger} />
+										</TouchableOpacity>
+									) : (
+										<View>
+											<Text style={[ui.muted, { fontSize: 12, fontWeight: "700", letterSpacing: 0.4 }]}>REPORTER</Text>
+											<Fact label="Contact number" value={contacts.reporter_contact} />
+											<Fact label="Messenger" value={contacts.reporter_messenger} />
+										</View>
+									)}
 									<View style={{ borderTopWidth: 1, borderTopColor: C.line, marginVertical: 12 }} />
-									<Text style={[ui.muted, { fontSize: 12, fontWeight: "700", letterSpacing: 0.4 }]}>REPORTED ACCOUNT</Text>
-									<Fact label="Contact number" value={contacts.reported_contact} />
-									<Fact label="Messenger" value={contacts.reported_messenger} />
+									{payload.reported_user?.id ? (
+										<TouchableOpacity
+											accessibilityRole="button"
+											accessibilityLabel={`Open profile for reported account ${personName(payload.reported_user)}`}
+											onPress={() => openUser(payload.reported_user.id)}
+											style={{ minHeight: 44 }}
+										>
+											<View style={[ui.row, { justifyContent: "space-between", gap: 8 }]}>
+												<Text style={[ui.muted, { fontSize: 12, fontWeight: "700", letterSpacing: 0.4 }]}>
+													REPORTED ACCOUNT · {personName(payload.reported_user)}
+												</Text>
+												<Text style={{ color: C.green, fontSize: 12, fontWeight: "700" }}>View profile</Text>
+											</View>
+											<Fact label="Contact number" value={contacts.reported_contact} />
+											<Fact label="Messenger" value={contacts.reported_messenger} />
+										</TouchableOpacity>
+									) : (
+										<View>
+											<Text style={[ui.muted, { fontSize: 12, fontWeight: "700", letterSpacing: 0.4 }]}>REPORTED ACCOUNT</Text>
+											<Fact label="Contact number" value={contacts.reported_contact} />
+											<Fact label="Messenger" value={contacts.reported_messenger} />
+										</View>
+									)}
 								</>
 							) : (
 								!contactError && <Text style={[ui.muted, { lineHeight: 20 }]}>Loading contact details…</Text>
