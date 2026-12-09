@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from "reac
 import { useFocusEffect, useRouter } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Constants from "expo-constants";
+import { useWalkthrough } from "../../../components/Walkthrough";
 import { Avatar } from "../../../components/AccountUI";
 import { C, ui } from "../../../components/AppUI";
 import TermsModal from "../../../components/TermsModal";
@@ -54,6 +55,7 @@ function AccountRow({ icon, title, subtitle, onPress, last = false }) {
 
 export default function Profile() {
 	const router = useRouter();
+	const walkthrough = useWalkthrough();
 	const { user, logout } = useUser();
 	const { isAdmin, error: adminError, refresh: refreshAdmin } = useIsAdmin();
 	const { pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications } = useNotifications();
@@ -113,10 +115,10 @@ export default function Profile() {
 	}
 	return (
 		<View style={ui.page}>
-			<ScrollView contentContainerStyle={[ui.content, { paddingTop: 18, paddingBottom: 30 }]}>
-				<Text accessibilityRole="header" style={[ui.title, { fontSize: 24 }]}>
-					{isAdmin ? "Administrator" : "Profile"}
-				</Text>
+			<ScrollView contentContainerStyle={[ui.content, { paddingTop: 8, paddingBottom: 30 }]}>
+				<View style={ui.tabHeader}>
+					<Text accessibilityRole="header" style={ui.title}>{isAdmin ? "Administrator" : "Profile"}</Text>
+				</View>
 				<View style={{ alignItems: "center", paddingTop: 24, paddingBottom: 8 }}>
 					<View>
 						<Avatar uri={user?.profilePic} size={96} />
@@ -271,6 +273,8 @@ export default function Profile() {
 				)}
 				{!suspended && (
 					<Section title="Account & security">
+						<AccountRow icon="card-account-phone-outline" title="Contact details" subtitle="Contact number and Messenger" onPress={() => router.push("/(dashboard)/contact-details")} />
+						<AccountRow icon="shield-key-outline" title="Two-factor authentication" subtitle="Manage authenticators" onPress={() => router.push("/(dashboard)/two-factor")} />
 						<AccountRow icon="lock-outline" title="Change password" onPress={() => router.push("/(dashboard)/change-password")} />
 						<AccountRow
 							icon="devices"
@@ -307,6 +311,7 @@ export default function Profile() {
 					</Section>
 				)}
 				<Section title="Help & information">
+					{!suspended && <AccountRow icon="compass-outline" title="App walkthrough" subtitle="Explore how to find and return items" onPress={() => walkthrough?.replay()} />}
 					<AccountRow icon="book-open-page-variant-outline" title="Claiming guidance" onPress={() => openDialog("guidance")} />
 					<AccountRow
 						icon="file-document-outline"

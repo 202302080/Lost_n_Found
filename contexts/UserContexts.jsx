@@ -9,6 +9,7 @@ export function UserProvider({ children }) {
 	const [user, setUser] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [sessionError, setSessionError] = useState(false);
+	const [mfaRequired, setMfaRequired] = useState(false);
 	const [postsVersion, setPostsVersion] = useState(0);
 	const mounted = useRef(false);
 	const revision = useRef(0);
@@ -17,12 +18,20 @@ export function UserProvider({ children }) {
 		if (!session?.user) {
 			if (mounted.current) {
 				setUser(null);
+				setMfaRequired(false);
 				setSessionError(false);
 				setLoading(false);
 			}
 			return;
 		}
 		try {
+			const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel(session.access_token)
+			if (assuranceError) throw assuranceError
+			if (!mounted.current || current !== revision.current) return
+			if (assurance.currentLevel !== 'aal2' && assurance.nextLevel === 'aal2') {
+				setUser(null); setMfaRequired(true); setSessionError(false); return
+			}
+			setMfaRequired(false)
 			const { data, error } = await supabase.from("profiles").select("*").eq("id", session.user.id).single();
 			if (error) throw error;
 			const picture = data?.avatar_path ? await imageUrl("avatars", data.avatar_path) : null;
@@ -34,6 +43,7 @@ export function UserProvider({ children }) {
 				lastName: data.last_name,
 				profilePic: picture,
 				avatarPath: data.avatar_path,
+				onboardingCompleted: data.onboarding_completed,
 			});
 			setSessionError(false);
 		} catch (error) {
@@ -66,7 +76,12 @@ export function UserProvider({ children }) {
 		const {
 			data: { subscription },
 		} = supabase.auth.onAuthStateChange((event, session) => {
-			if (event === "TOKEN_REFRESHED") return;
+			if (event === "MFA_CHALLENGE_VERIFIED") {
+                // Supabase's Realtime client does not update its token for this Auth event.
+                setTimeout(() => { if (mounted.current && session?.access_token) supabase.realtime.setAuth(session.access_token) }, 0)
+                return
+            }
+            if (event === "TOKEN_REFRESHED") return;
 			const current = ++revision.current;
 			if (mounted.current) setLoading(true);
 			setTimeout(() => {
@@ -119,6 +134,7 @@ export function UserProvider({ children }) {
 		<UserContext.Provider
 			value={{
 				user,
+				mfaRequired,
 				loading,
 				sessionError,
 				retrySession,

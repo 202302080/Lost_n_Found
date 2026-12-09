@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native'
-import { Stack } from 'expo-router'
+import { Stack, useRouter } from 'expo-router'
 import { NavigationBar } from 'expo-navigation-bar'
 import { StatusBar } from 'expo-status-bar'
+import MfaChallenge from '../components/MfaChallenge'
+import { useUser } from '../hooks/useUser'
 import { UserProvider } from '../contexts/UserContexts'
 import { StartupLoading } from '../components/MotionUI'
 import { ToastProvider } from '../components/Toast'
@@ -28,17 +30,17 @@ const Rootlayout = () => {
 
     return (
         <KeyboardProvider statusBarTranslucent><SafeAreaProvider><ToastProvider><UserProvider>
-            <NavigationBar style="light" />
-            <StatusBar style="auto" translucent backgroundColor="transparent" />
-            <Stack screenOptions={{
-                headerShown: false
-            }}>
-                
-                <Stack.Screen name="(auth)" />
-                <Stack.Screen name="(dashboard)" />
-            </Stack>
+            <AppContent />
         </UserProvider></ToastProvider></SafeAreaProvider></KeyboardProvider>
     )
+}
+
+
+function AppContent() {
+    const { mfaRequired, retrySession } = useUser()
+    const router = useRouter()
+    async function finishMfa() { await retrySession(); router.replace('/(dashboard)/feed') }
+    return <View style={{ flex: 1 }}><NavigationBar style="light" /><StatusBar style="auto" translucent backgroundColor="transparent" /><View style={{ flex: 1, display: mfaRequired ? 'none' : 'flex' }} accessibilityElementsHidden={mfaRequired} importantForAccessibility={mfaRequired ? 'no-hide-descendants' : 'auto'}><Stack screenOptions={{ headerShown: false }}><Stack.Screen name="(auth)" /><Stack.Screen name="(dashboard)" /></Stack></View>{mfaRequired && <MfaChallenge onVerified={finishMfa} />}</View>
 }
 
 export default Rootlayout

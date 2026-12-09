@@ -1,3 +1,4 @@
+import PasswordChecklist from '../../components/PasswordChecklist'
 import { useToast } from '../../components/Toast'
 import { MotionPressable } from '../../components/MotionUI'
 import { errorMessage } from '../../lib/errors'
@@ -40,6 +41,7 @@ export default function Register() {
     <AuthField icon="person-outline" placeholder="Last name" value={lastName} onChangeText={setLastName} autoCapitalize="words" />
     <AuthField icon="mail-outline" placeholder="CVSU email" keyboardType="email-address" value={email} onChangeText={setEmail} />
     <AuthField icon="lock-closed-outline" placeholder="Password" password value={password} onChangeText={setPassword} />
+    <PasswordChecklist password={password} />
     <AuthField icon="lock-closed-outline" placeholder="Confirm password" password value={confirmPassword} onChangeText={setConfirmPassword} />
     <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8 }}>
       <TouchableOpacity onPress={() => setAcceptedTerms(!acceptedTerms)} accessibilityRole="checkbox" accessibilityLabel="Agree to the Terms and Conditions and acknowledge the Privacy Notice" accessibilityState={{ checked: acceptedTerms }} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>

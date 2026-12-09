@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 export const C = { bg: '#f9f6f1', card: '#fcfaf7', group: '#f0f0eb', green: '#205733', text: '#191d1c', muted: '#656963', line: '#d6d6d2', orange: '#ffdfc7', sage: '#e5ecd9' }
 export const ui = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg }, content: { width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 24 },
+  tabHeader: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontSize: 24, fontWeight: '700', letterSpacing: -0.3, color: C.text }, heading: { fontSize: 18, fontWeight: '600', color: C.text }, muted: { color: C.muted, fontSize: 14 },
   input: { borderColor: C.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 48, paddingVertical: 9, color: C.text, backgroundColor: C.card, fontSize: 15 },
   label: { color: C.text, fontWeight: '600', marginBottom: 6, marginTop: 10 }, button: { minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.green, paddingHorizontal: 16 },

@@ -20,7 +20,7 @@ import { useTabletLayout } from '../lib/tabletLayout'
 import { usePostActions } from '../contexts/PostActionsContext'
 
 const MAX_PHOTOS = 5
-export default function PostForm({ initial = null, showBack = false, backHref = '/(dashboard)/feed', doneHref = '/(dashboard)/feed' }) {
+export default function PostForm({ initial = null, initialType = 'lost', showBack = false, backHref = '/(dashboard)/feed', doneHref = '/(dashboard)/feed' }) {
   const { width, height, fontScale } = useWindowDimensions()
   const { keyboardOpen } = useKeyboardOcclusion()
   const [footerHeight, setFooterHeight] = useState(0)
@@ -29,7 +29,7 @@ export default function PostForm({ initial = null, showBack = false, backHref = 
   const L = useTabletLayout({ maxWidth: width >= 1000 && width > height ? 1180 : 868 })
   const column = L.wide ? { flex: 1, minWidth: 0 } : null
   const router = useRouter(); const insets = useSafeAreaInsets(); const { user, notifyPostsChanged } = useUser(); const toast = useToast()
-  const [type, setType] = useState(initial?.type || 'lost'); const [item, setItem] = useState(initial?.item || ''); const [location, setLocation] = useState(initial?.location || ''); const [description, setDescription] = useState(initial?.description || ''); const [contact, setContact] = useState(initial?.contact || ''); const [messenger, setMessenger] = useState(initial?.messenger || '')
+  const [type, setType] = useState(initial?.type || initialType); const [item, setItem] = useState(initial?.item || ''); const [location, setLocation] = useState(initial?.location || ''); const [description, setDescription] = useState(initial?.description || '')
   const [point, setPoint] = useState(initial?.latitude != null ? { latitude: initial.latitude, longitude: initial.longitude } : null)
   const initialPaths = initial?.imagePaths || (initial?.image_path ? [initial.image_path] : [])
   const [photos, setPhotos] = useState(() => initialPaths.map((path, index) => ({ path, uri: initial?.imageUrls?.[index] || (index === 0 ? initial?.imageUrl : null) })))
@@ -42,7 +42,7 @@ export default function PostForm({ initial = null, showBack = false, backHref = 
   const emptySlots = Math.max(0, 3 - photos.length - (photos.length < MAX_PHOTOS ? 1 : 0))
   const fail = message => { setError(message); toast(message, 'error') }
   const goBack = () => (initial || showBack) && router.canGoBack() ? router.back() : router.navigate(backHref)
-  const hasChanges = type !== (initial?.type || 'lost') || item !== (initial?.item || '') || location !== (initial?.location || '') || description !== (initial?.description || '') || contact !== (initial?.contact || '') || messenger !== (initial?.messenger || '') || (point?.latitude ?? null) !== (initial?.latitude ?? null) || (point?.longitude ?? null) !== (initial?.longitude ?? null) || photos.length !== initialPaths.length || photos.some((photo, index) => photo.path !== initialPaths[index])
+  const hasChanges = type !== (initial?.type || initialType) || item !== (initial?.item || '') || location !== (initial?.location || '') || description !== (initial?.description || '') || (point?.latitude ?? null) !== (initial?.latitude ?? null) || (point?.longitude ?? null) !== (initial?.longitude ?? null) || photos.length !== initialPaths.length || photos.some((photo, index) => photo.path !== initialPaths[index])
   useFocusEffect(useCallback(() => {
     if (initial) return
     setPostActionsVisible(hasChanges || busy)
@@ -50,7 +50,7 @@ export default function PostForm({ initial = null, showBack = false, backHref = 
   }, [initial, hasChanges, busy, setPostActionsVisible]))
   function cancel() {
     if (busy) return
-    setType(initial?.type || 'lost'); setItem(initial?.item || ''); setLocation(initial?.location || ''); setDescription(initial?.description || ''); setContact(initial?.contact || ''); setMessenger(initial?.messenger || '')
+    setType(initial?.type || initialType); setItem(initial?.item || ''); setLocation(initial?.location || ''); setDescription(initial?.description || '')
     setPoint(initial?.latitude != null ? { latitude: initial.latitude, longitude: initial.longitude } : null)
     setPhotos(initialPaths.map((path, index) => ({ path, uri: initial?.imageUrls?.[index] || (index === 0 ? initial?.imageUrl : null) })))
     setError(''); setPhotoSourceOpen(false); goBack()
@@ -95,21 +95,27 @@ export default function PostForm({ initial = null, showBack = false, backHref = 
   }
   async function save() {
     setError('')
-    if (![item, location, description, contact, messenger].every(value => value.trim())) return fail('Please fill in all required fields.')
-    if (!/^09[0-9]{9}$/.test(contact)) return fail('Enter an 11-digit Philippine mobile number starting with 09.')
+    if (![item, location, description].every(value => value.trim())) return fail('Please fill in all required fields.')
     setBusy(true); const uploaded = []; let writeStarted = false
     try {
+      let profileContact = null
+      if (!initial) {
+        const { data, error: contactError } = await supabase.rpc('get_my_profile_contact').maybeSingle()
+        if (contactError) throw contactError
+        if (!data) return fail('Add your contact details in your profile before creating a post.')
+        profileContact = data
+      }
       const paths = []
       for (const photo of photos) {
         if (photo.path) paths.push(photo.path)
         else { const path = await uploadImage('post-images', user.id, photo.asset); uploaded.push(path); paths.push(path) }
       }
-      const payload = { type, item: item.trim(), location: location.trim(), description: description.trim(), contact: contact.trim(), messenger: messenger.trim(), latitude: point?.latitude ?? null, longitude: point?.longitude ?? null, image_paths: paths, image_path: paths[0] || null }
+      const payload = { type, item: item.trim(), location: location.trim(), description: description.trim(), ...(profileContact || {}), latitude: point?.latitude ?? null, longitude: point?.longitude ?? null, image_paths: paths, image_path: paths[0] || null }
       const request = initial ? supabase.from('posts').update(payload).eq('id', initial.id) : supabase.from('posts').insert(payload)
       writeStarted = true
       const { error: err } = await request.select('id').single(); if (err) throw err
       await Promise.all(initialPaths.filter(path => !paths.includes(path)).map(path => removeImage('post-images', path)))
-      setItem(''); setLocation(''); setDescription(''); setContact(''); setMessenger(''); setPoint(null); setPhotos([]); setType('lost'); notifyPostsChanged(); router.replace(doneHref); toast(initial ? 'Post updated.' : 'Post published.')
+      setItem(''); setLocation(''); setDescription(''); setPoint(null); setPhotos([]); setType('lost'); notifyPostsChanged(); router.replace(doneHref); toast(initial ? 'Post updated.' : 'Post published.')
     } catch (err) {
       if (!writeStarted) await Promise.all(uploaded.map(path => removeImage('post-images', path)))
       else if (uploaded.length) console.warn('Post photos may need cleanup after an uncertain save.')
@@ -119,7 +125,7 @@ export default function PostForm({ initial = null, showBack = false, backHref = 
   }
   const stackChoices = width < 320 || fontScale > 1.45
   return <KeyboardAvoidingView style={ui.page} behavior="padding" automaticOffset>
-    <View style={[ui.row, { paddingTop: initial ? 10 : 18, paddingHorizontal: 16, paddingBottom: initial ? 14 : 8, gap: 14 }, L.tablet && { width: '100%', maxWidth: L.contentWidth + L.sidePadding * 2, alignSelf: 'center', paddingHorizontal: L.sidePadding }]}>{(initial || showBack) && <TouchableOpacity onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>}<Text accessibilityRole="header" style={[ui.heading, { fontSize: initial ? 19 : 24 }]}>{initial ? 'Edit post' : 'Create post'}</Text></View>
+    <View style={[{ paddingTop: initial ? 10 : 8, paddingHorizontal: 16, paddingBottom: initial ? 14 : 8 }, L.tablet && { width: '100%', maxWidth: L.contentWidth + L.sidePadding * 2, alignSelf: 'center', paddingHorizontal: L.sidePadding }]}><View style={initial ? [ui.row, { gap: 14 }] : ui.tabHeader}>{(initial || showBack) && <TouchableOpacity onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} style={{ minWidth: 44, minHeight: 48, justifyContent: 'center' }}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity>}<Text accessibilityRole="header" style={initial ? [ui.heading, { fontSize: 19 }] : ui.title}>{initial ? 'Edit post' : 'Create post'}</Text></View></View>
     <KeyboardAwareScrollView bottomOffset={(hasChanges || busy ? footerHeight : 0) + 16} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingBottom: 24 }, L.contentStyle]}>
       {!initial && <Text style={[ui.muted, { lineHeight: 20, marginBottom: 20 }]}>Share a few details to help an item find its way home.</Text>}
       <View style={L.wide ? { flexDirection: 'row', gap: 28, alignItems: 'flex-start' } : null}><View style={column}>
@@ -145,15 +151,12 @@ export default function PostForm({ initial = null, showBack = false, backHref = 
       <Text style={ui.label}>Description <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={[ui.input, { minHeight: 80, textAlignVertical: 'top' }]} multiline accessibilityLabel="Description, required" value={description} onChangeText={setDescription} maxLength={4000} placeholder="Brief details" />
       <Text style={ui.label}>Location <Text style={{ color: '#b42318' }}>*</Text></Text><View style={[ui.row, { gap: 8 }]}><TextInput style={[ui.input, { flex: 1, minWidth: 0 }]} value={location} onChangeText={setLocation} accessibilityLabel="Location, required" maxLength={200} placeholder="e.g., Main Building" /><TouchableOpacity onPress={() => setMapOpen(true)} accessibilityRole="button" accessibilityLabel={point ? 'Map pin added' : 'Add optional map pin'} accessibilityHint={point ? 'Opens the map to change or remove the pin.' : 'Opens the map to choose a location.'} accessibilityState={{ selected: !!point }} style={[ui.outline, { width: 48, minHeight: 48, paddingHorizontal: 0, backgroundColor: point ? C.green : C.sage, borderColor: point ? C.green : C.sage }]}><MaterialCommunityIcons name={point ? 'map-marker' : 'map-marker-outline'} size={22} color={point ? 'white' : C.green} />{point && <View style={{ position: 'absolute', right: 3, top: 3, width: 15, height: 15, borderRadius: 8, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="checkmark" size={12} color={C.green} /></View>}</TouchableOpacity></View>
       {!point && <Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>Map pin is optional.</Text>}
-      <View style={{ marginTop: 24, marginBottom: 4 }}><Text accessibilityRole="header" style={[ui.heading, { fontSize: 17 }]}>Contact details</Text><Text style={[ui.muted, { fontSize: 13, lineHeight: 19, marginTop: 4 }]}>Shared with the requester only after you accept their request.</Text></View>
-      <Text style={ui.label}>Contact number <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={contact} onChangeText={value => setContact(value.replace(/[^0-9]/g, '').slice(0, 11))} keyboardType="number-pad" placeholder="09XXXXXXXXX" accessibilityLabel="Contact number, required, 11 digits starting with 09" />
-      <Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>Enter an 11-digit mobile number starting with 09.</Text>
-      <Text style={ui.label}>Messenger <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={messenger} onChangeText={setMessenger} accessibilityLabel="Messenger name, required" maxLength={200} placeholder="Messenger name" />
       </View></View>
     </KeyboardAwareScrollView>
     {(hasChanges || busy) && <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ borderTopWidth: 1, borderTopColor: '#e9e5df', backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}>
       <View style={{ width: '100%', maxWidth: L.tablet ? L.contentWidth : 620, alignSelf: 'center', gap: 8 }}>
-        {!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}
+        {error?.includes('contact details in your profile') && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/contact-details')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: C.green, fontWeight: '700' }}>Add contact details</Text></TouchableOpacity>}
+      {!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}
         <View style={{ flexDirection: stackChoices ? 'column-reverse' : 'row', gap: 8 }}>
           <TouchableOpacity disabled={busy} onPress={cancel} accessibilityRole="button" style={[ui.outline, { flex: stackChoices ? undefined : 1, flexDirection: 'row', gap: 8, opacity: busy ? 0.5 : 1 }]}><MaterialCommunityIcons name="close" size={20} color={C.green} /><Text style={{ color: C.green, fontWeight: '700' }}>Cancel</Text></TouchableOpacity>
           <MotionPressable disabled={busy} onPress={save} containerStyle={stackChoices ? null : { flex: 2 }} style={[ui.button, { flexDirection: 'row', gap: 8, opacity: busy ? 0.7 : 1 }]} accessibilityRole="button"><MaterialCommunityIcons name={initial ? 'content-save-outline' : 'send-outline'} size={20} color="white" /><Text style={ui.buttonText}>{busy ? 'Saving...' : initial ? 'Save changes' : 'Post item'}</Text></MotionPressable>

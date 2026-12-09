@@ -10,10 +10,12 @@ import { StartupLoading } from '../../components/MotionUI'
 import { AccountStatusProvider, useAccountStatus } from '../../contexts/AccountStatusContext'
 import { AdminStatusProvider } from '../../contexts/AdminStatusContext'
 import { NotificationsProvider } from '../../contexts/NotificationsContext'
+import { WalkthroughProvider } from '../../components/Walkthrough'
 import { PostActionsProvider } from '../../contexts/PostActionsContext'
 
 function DashboardStack() {
   const insets = useSafeAreaInsets()
+  const { user } = useUser()
   const { ready, loading: adminLoading } = useIsAdmin()
   const { suspended, ready: statusReady } = useAccountStatus()
   const pathname = usePathname()
@@ -21,12 +23,14 @@ function DashboardStack() {
   // do not flash before a suspended account is sent to its profile.
   if ((!ready && adminLoading) || !statusReady) return <StartupLoading />
   const onProfile = pathname === '/profile' || pathname === '/profile/'
+  const onSetup = pathname === '/onboarding' || pathname === '/onboarding/'
+  if (!suspended && !user.onboardingCompleted && !onSetup) return <Redirect href="/(dashboard)/onboarding" />
   if (suspended && !onProfile) return <Redirect href="/(dashboard)/(tabs)/profile" />
   return <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: C.bg }}>
     <StatusBar style="dark" translucent backgroundColor="transparent" />
-    <Stack screenOptions={{ headerShown: false }}>
+    <WalkthroughProvider userId={user.id} enabled={!suspended && user.onboardingCompleted}><Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
-    </Stack>
+    </Stack></WalkthroughProvider>
   </View>
 }
 

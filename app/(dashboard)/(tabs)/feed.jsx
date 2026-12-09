@@ -52,6 +52,11 @@ export function FeedScreen({ allPosts = false }) {
   }
   const [search, setSearch] = useState(allPosts && typeof params.search === 'string' ? params.search : ''); const [query, setQuery] = useState(allPosts && typeof params.search === 'string' ? params.search : ''); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(true)
   useEffect(() => {
+    if (allPosts || !['lost', 'found'].includes(params.walkthroughType)) return
+    setType(params.walkthroughType)
+    router.setParams({ walkthroughType: undefined })
+  }, [allPosts, params.walkthroughType, router])
+  useEffect(() => {
     if (!allPosts) return
     setType(['all', 'lost', 'found'].includes(params.type) ? params.type : 'all')
     setStatus(['active', 'returned', 'all'].includes(params.status) ? params.status : 'active')
@@ -97,9 +102,9 @@ export function FeedScreen({ allPosts = false }) {
     catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load posts. Please try again.')) } finally { if (request === requestId.current) { pendingPage.current = false; setLoading(false) } }
   }, [allPosts, type, status, query, dateRange.from, dateRange.before])
   useFocusEffect(useCallback(() => { load(0); refreshNotifications() }, [load, postsVersion, refreshNotifications]))
-  return <View style={ui.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: tablet ? 20 : 18, flexGrow: 1 }, allPosts ? contentStyle : { maxWidth: 620 }]} onEndReached={() => { if (!allPosts && !loading && !error && !searchPending && more && posts.length) load(page + 1) }} onEndReachedThreshold={0.5} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
+  return <View style={ui.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: allPosts ? 18 : 8, flexGrow: 1 }, allPosts ? contentStyle : { maxWidth: 620 }]} onEndReached={() => { if (!allPosts && !loading && !error && !searchPending && more && posts.length) load(page + 1) }} onEndReachedThreshold={0.5} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
     ListHeaderComponent={<>
-      {allPosts ? <PageHeader title="All posts" onBack={() => router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')} /> : <View style={[ui.row, { marginBottom: 16, gap: 12, minHeight: 48 }]}>
+      {allPosts ? <PageHeader title="All posts" onBack={() => router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')} /> : <View style={[ui.tabHeader, { marginBottom: 16 }]}>
         <Text accessibilityRole="header" style={[ui.title, { flex: 1 }]}>Lost &amp; Found</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} onPress={() => router.navigate('/(dashboard)/notifications')} android_ripple={{ color: '#20573324', borderless: false }} style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? '#20573314' : 'transparent' })}><Ionicons name="notifications-outline" size={24} color={C.green} />{unread > 0 && <View style={{ position: 'absolute', top: 3, right: 2, minWidth: 18, height: 18, paddingHorizontal: 3, borderRadius: 9, backgroundColor: '#b84230', alignItems: 'center', justifyContent: 'center' }}><Text allowFontScaling={false} style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{unread > 99 ? '99+' : unread}</Text></View>}</Pressable>
       </View>}

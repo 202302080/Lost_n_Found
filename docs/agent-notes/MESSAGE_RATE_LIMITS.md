@@ -1,6 +1,6 @@
 # Conversation limits and live messages
 
-Messages are for coordinating a lost or found item and its handover. Conversations belong to a request and remain writable only while it is pending or accepted. Blocking and reporting continue to work as before. Rate limits control volume; they cannot determine whether a message is on topic.
+Messages are for coordinating a lost or found item and its handover. Conversations belong to a request and remain writable only while the request is accepted. Blocking and reporting continue to work as before. Rate limits control volume; they cannot determine whether a message is on topic.
 
 ## Limits
 
@@ -23,3 +23,5 @@ The migration adds `claim_messages` to the Supabase Realtime publication when it
 Apply `supabase/migrations/20261208000000_message_rate_realtime.sql` after the preceding migrations before releasing the updated app. Confirm the Supabase Realtime publication exists and includes `public.claim_messages`; enable Realtime for that table in the project if needed. Existing clients still receive server-side limits but may show a generic send error.
 
 Test with two verified participants and a third unrelated account: check live delivery without reopening, reconnect and foreground recovery, privacy, 5-second spacing, conversation and account limits across devices, concurrent sends, preserved drafts, blocked users, and closed requests. Test realistic handovers and adjust the thresholds if they prevent legitimate coordination.
+
+Apply `20261227000000_accepted_request_messages.sql` with the updated client. The initial response is still available while pending; existing conversation messages remain readable after a request closes. The send RPC checks acceptance under the request row lock, preserving the existing rate limits and block checks.

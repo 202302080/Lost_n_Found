@@ -1,3 +1,5 @@
+import PasswordChecklist from '../../components/PasswordChecklist'
+import { passwordError } from '../../lib/password-validation'
 import { useToast } from '../../components/Toast'
 import { MotionPressable } from '../../components/MotionUI'
 import { errorMessage } from '../../lib/errors'
@@ -48,7 +50,8 @@ export default function ResetPassword() {
 
   async function savePassword() {
     setMessage(null)
-    if (password.length < 8) return setMessage({ error: true, text: 'Use a password of at least 8 characters.' })
+    const passwordProblem = passwordError(password)
+    if (passwordProblem) return setMessage({ error: true, text: passwordProblem })
     if (password !== confirmPassword) return setMessage({ error: true, text: 'Passwords do not match.' })
     setBusy(true)
     try {
@@ -86,7 +89,7 @@ export default function ResetPassword() {
       <MotionPressable style={authStyles.button} disabled={busy} onPress={verifyCode} accessibilityRole="button"><Text style={authStyles.buttonText}>{busy ? 'Verifying...' : 'Verify code'}</Text></MotionPressable>
 
     </> : <>
-      <Text style={authStyles.instructions}>Choose a new password for your account.</Text>
+      <PasswordChecklist password={password} />
       <AuthField icon="lock-closed-outline" placeholder="New password" password value={password} onChangeText={setPassword} />
       <AuthField icon="lock-closed-outline" placeholder="Confirm password" password value={confirmPassword} onChangeText={setConfirmPassword} />
       {message && <AuthNotice error={message.error}>{message.text}</AuthNotice>}

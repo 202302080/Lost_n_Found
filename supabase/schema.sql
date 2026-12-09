@@ -3844,3 +3844,164 @@ end; $$;
 revoke all on function public.admin_revoke_sessions(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.admin_revoke_sessions(uuid, uuid, text) to authenticated;
 -- END MIGRATION 20261226000000_session_revocation.sql
+
+-- BEGIN MIGRATION 20261227000000_accepted_request_messages.sql
+-- Allow new private messages only during an accepted request. Existing messages remain readable.
+create or replace function public.send_claim_message_unguarded(p_claim_id uuid, p_body text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  c public.post_claims%rowtype; result_id uuid; sender uuid := auth.uid();
+  current_time_at_send timestamptz; retry_at timestamptz; next_retry timestamptz;
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  if p_body is null or char_length(trim(p_body)) not between 1 and 1000 then raise exception 'Enter a message of up to 1000 characters.'; end if;
+  -- Serialize every send by this account, including sends to different requests.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(sender::text, 894273));
+  select * into c from public.post_claims where id = p_claim_id for update;
+  if not found or sender not in (c.poster_id, c.requester_id) then raise exception 'Request not found.'; end if;
+  if c.status <> 'accepted' then raise exception 'Private messages are available only after the request is accepted.'; end if;
+  if private.communication_blocked(c.poster_id, c.requester_id) then raise exception 'Communication is unavailable for this user.'; end if;
+  current_time_at_send := pg_catalog.clock_timestamp();
+  delete from private.claim_message_rate_events where sender_id = sender and sent_at <= current_time_at_send - interval '24 hours';
+  select max(sent_at) + interval '5 seconds' into retry_at
+    from private.claim_message_rate_events where sender_id = sender and sent_at > current_time_at_send - interval '5 seconds';
+  select sent_at + interval '1 hour' into next_retry from private.claim_message_rate_events
+    where sender_id = sender and claim_id = p_claim_id and sent_at > current_time_at_send - interval '1 hour'
+    order by sent_at desc offset 19 limit 1;
+  retry_at := greatest(retry_at, next_retry);
+  select sent_at + interval '24 hours' into next_retry from private.claim_message_rate_events
+    where sender_id = sender and sent_at > current_time_at_send - interval '24 hours'
+    order by sent_at desc offset 59 limit 1;
+  retry_at := greatest(retry_at, next_retry);
+  if retry_at is not null then
+    raise exception using message = 'MESSAGE_RATE_LIMIT', detail = greatest(1, ceil(extract(epoch from (retry_at - current_time_at_send)))::integer)::text;
+  end if;
+  insert into public.claim_messages (claim_id, sender_id, body) values (c.id, sender, private.mask_chat_profanity(trim(p_body))) returning id into result_id;
+  insert into private.claim_message_rate_events (sender_id, claim_id, sent_at) values (sender, c.id, current_time_at_send);
+  return result_id;
+end; $$;
+revoke all on function public.send_claim_message_unguarded(uuid, text) from public, anon, authenticated;
+-- END MIGRATION 20261227000000_accepted_request_messages.sql
+
+-- BEGIN MIGRATION 20261228000000_profile_onboarding.sql
+begin;
+
+-- Existing accounts retain access; new accounts complete setup after verification.
+alter table public.profiles add column onboarding_completed boolean not null default false;
+update public.profiles set onboarding_completed = true;
+
+create table private.profile_contact (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  contact text not null check (contact ~ '^09[0-9]{9}$'),
+  messenger text not null check (char_length(trim(messenger)) between 1 and 200)
+);
+revoke all on private.profile_contact from public, anon, authenticated;
+
+create function public.get_my_profile_contact()
+returns table(contact text, messenger text) language sql stable security definer set search_path = '' as $$
+  select c.contact, c.messenger from private.profile_contact c
+  where c.user_id = auth.uid() and coalesce(private.is_verified_cvsu_user(), false);
+$$;
+create function public.save_my_profile_contact(p_contact text, p_messenger text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  if p_contact is null or p_contact !~ '^09[0-9]{9}$' then raise exception 'Enter an 11-digit Philippine mobile number starting with 09.'; end if;
+  if p_messenger is null or char_length(trim(p_messenger)) not between 1 and 200 then raise exception 'Enter your Messenger account.'; end if;
+  insert into private.profile_contact(user_id, contact, messenger) values (auth.uid(), p_contact, trim(p_messenger))
+  on conflict (user_id) do update set contact = excluded.contact, messenger = excluded.messenger;
+end; $$;
+create function public.complete_profile_onboarding()
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not coalesce(private.is_verified_cvsu_user(), false) then raise exception 'A verified CVSU account is required.'; end if;
+  if not exists (select 1 from private.profile_contact where user_id = auth.uid()) then raise exception 'Add your contact details before continuing.'; end if;
+  update public.profiles set onboarding_completed = true where id = auth.uid();
+end; $$;
+revoke all on function public.get_my_profile_contact(), public.save_my_profile_contact(text,text), public.complete_profile_onboarding() from public, anon, authenticated;
+grant execute on function public.get_my_profile_contact(), public.save_my_profile_contact(text,text), public.complete_profile_onboarding() to authenticated;
+commit;
+-- END MIGRATION 20261228000000_profile_onboarding.sql
+
+-- BEGIN MIGRATION 20261229000000_mfa_enforcement.sql
+begin;
+-- Only enrolled users must present an AAL2 token. Do not expose factor details.
+create function private.mfa_session_allowed() returns boolean language sql stable security definer set search_path = '' as $$
+  select auth.uid() is not null and (
+    coalesce(auth.jwt()->>'aal', '') = 'aal2' or not exists (
+      select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified'
+    )
+  );
+$$;
+revoke all on function private.mfa_session_allowed() from public, anon;
+grant execute on function private.mfa_session_allowed() to authenticated;
+create or replace function private.is_verified_cvsu_user()
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from auth.users u
+    where u.id = (select auth.uid())
+      and u.email_confirmed_at is not null
+      and lower(split_part(u.email, '@', 2)) = 'cvsu.edu.ph'
+      and split_part(u.email, '@', 3) = ''
+      and private.mfa_session_allowed()
+  );
+$$;
+create or replace function public.get_my_sessions()
+returns table (id uuid, user_agent text, created_at timestamptz, updated_at timestamptz, is_current boolean)
+language sql security definer set search_path = ''
+as $$
+  select s.id, s.user_agent, s.created_at, s.updated_at,
+    s.id::text = (auth.jwt() ->> 'session_id')
+  from auth.sessions s
+  where s.user_id = auth.uid() and private.mfa_session_allowed()
+    and (s.not_after is null or s.not_after > now())
+  order by (s.id::text = (auth.jwt() ->> 'session_id')) desc, s.updated_at desc nulls last;
+$$;
+create or replace function public.get_my_account_status()
+returns table (restriction_level text, ends_at timestamptz)
+language sql stable security definer set search_path = '' as $$
+  with current_level as (
+    select private.account_restriction_level((select auth.uid())) as level
+  )
+  select current_level.level,
+    (
+      select r.ends_at
+      from private.account_restrictions r
+      where r.user_id = (select auth.uid())
+        and r.kind = current_level.level
+        and r.revoked_at is null
+        and r.starts_at <= now()
+        and (r.ends_at is null or r.ends_at > now())
+      order by r.ends_at nulls first, r.created_at desc, r.id desc
+      limit 1
+    ) as ends_at
+  from current_level where private.mfa_session_allowed();
+$$;
+create or replace function public.revoke_my_session(p_session_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.mfa_session_allowed() then raise exception 'Two-factor verification is required.'; end if;
+  if auth.uid() is null or p_session_id is null then raise exception 'Session not found.'; end if;
+  if not exists (select 1 from auth.sessions where user_id = auth.uid() and id::text = (auth.jwt() ->> 'session_id')) then raise exception 'Current session is unavailable.'; end if;
+  if p_session_id::text = (auth.jwt() ->> 'session_id') then raise exception 'Use sign out for the current session.'; end if;
+  delete from auth.sessions where id = p_session_id and user_id = auth.uid();
+  if not found then raise exception 'Session not found.'; end if;
+end; $$;
+create or replace function public.unregister_push_device(p_token text)
+returns void language sql security definer set search_path = '' as $$
+  delete from public.push_devices where token = p_token and user_id = auth.uid() and private.mfa_session_allowed();
+$$;
+-- Restrictive policies cover even permissive policy branches, including suspended users.
+do $$ declare table_name text; begin
+  foreach table_name in array array['profiles','posts','post_reports','post_claims','claim_messages','user_blocks','chat_reports','notifications','push_devices','claim_reopen_requests'] loop
+    execute format('create policy require_mfa on public.%I as restrictive to authenticated using ((select private.mfa_session_allowed())) with check ((select private.mfa_session_allowed()))', table_name);
+  end loop;
+end; $$;
+create policy foundit_require_mfa on storage.objects as restrictive to authenticated
+  using (bucket_id not in ('avatars', 'post-images') or (select private.mfa_session_allowed()))
+  with check (bucket_id not in ('avatars', 'post-images') or (select private.mfa_session_allowed()));
+commit;
+-- END MIGRATION 20261229000000_mfa_enforcement.sql

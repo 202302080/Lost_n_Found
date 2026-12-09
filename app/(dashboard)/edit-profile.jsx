@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { BackHandler, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { useCallback, useRef, useState } from 'react'
+import { ActionSheetIOS, Alert, BackHandler, Keyboard, Platform, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useKeyboardOcclusion } from '../../hooks/useKeyboardOcclusion'
 import { useFocusEffect, useRouter } from 'expo-router'
@@ -25,6 +25,8 @@ export default function EditProfile({ onBack }) {
   const [first, setFirst] = useState(user?.firstName || '')
   const [last, setLast] = useState(user?.lastName || '')
   const [selectedPhoto, setSelectedPhoto] = useState(null)
+  const [photoSourceOpen, setPhotoSourceOpen] = useState(false)
+  const picking = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const hasChanges = !!selectedPhoto || first.trim() !== (user?.firstName || '').trim() || last.trim() !== (user?.lastName || '').trim()
@@ -63,25 +65,55 @@ export default function EditProfile({ onBack }) {
     } finally { setBusy(false) }
   }
 
-  async function photo() {
-    setError('')
+  function choosePhotoSource() {
+    if (busy || picking.current) return
+    Keyboard.dismiss()
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions({ options: ['Cancel', 'Take photo', 'Choose from gallery'], cancelButtonIndex: 0 }, index => {
+        if (index === 1) photo('camera')
+        if (index === 2) photo('gallery')
+      })
+    } else if (Platform.OS === 'android') {
+      Alert.alert('Change profile photo', 'Choose a photo source', [
+        { text: 'Camera', onPress: () => photo('camera') },
+        { text: 'Gallery', onPress: () => photo('gallery') },
+        { text: 'Cancel', style: 'cancel' },
+      ])
+    } else setPhotoSourceOpen(open => !open)
+  }
+
+  async function photo(source) {
+    if (picking.current || busy) return
+    picking.current = true; setPhotoSourceOpen(false); setError('')
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7 })
+      if (source === 'camera' && Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync()
+        if (!permission.granted) {
+          const text = 'Camera access is needed to take a photo. Please allow it in your device settings.'
+          setError(text); toast(text, 'error'); return
+        }
+      }
+      const options = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7 }
+      const result = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options)
       if (result.canceled || !result.assets?.length) return
       setSelectedPhoto(result.assets[0])
     } catch (err) {
-      const text = errorMessage(err, 'Could not update your photo. Check photo permissions and try again.')
+      const text = errorMessage(err, source === 'camera' ? 'Could not open your camera. Check camera access and try again.' : 'Could not open your photos. Check photo permissions and try again.')
       setError(text); toast(text, 'error')
-    }
+    } finally { picking.current = false }
   }
 
   return <KeyboardAvoidingView style={ui.page} behavior="padding" automaticOffset>
     <KeyboardAwareScrollView bottomOffset={(hasChanges ? footerHeight : 0) + 16} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingTop: 0 }]}>
       <PageHeader title="Edit profile" onBack={goBack} />
-      <TouchableOpacity style={{ alignItems: 'center', marginBottom: 20 }} onPress={photo} disabled={busy} accessibilityRole="button" accessibilityLabel="Change profile photo">
+      <TouchableOpacity style={{ alignItems: 'center', marginBottom: 20 }} onPress={choosePhotoSource} disabled={busy} accessibilityRole="button" accessibilityLabel="Change profile photo" accessibilityState={Platform.OS === 'web' ? { expanded: photoSourceOpen, disabled: busy } : { disabled: busy }}>
         <Avatar uri={selectedPhoto?.uri || user?.profilePic} size={104} />
         <Text style={{ color: C.green, fontWeight: '700', marginTop: 10 }}>Change photo</Text>
       </TouchableOpacity>
+      {photoSourceOpen && <View style={[ui.row, { gap: 10, marginBottom: 16 }]}>
+        <TouchableOpacity accessibilityRole="button" style={[ui.outline, { flex: 1 }]} onPress={() => photo('camera')}><Text style={{ color: C.green, fontWeight: '700' }}>Camera</Text></TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" style={[ui.outline, { flex: 1 }]} onPress={() => photo('gallery')}><Text style={{ color: C.green, fontWeight: '700' }}>Gallery</Text></TouchableOpacity>
+      </View>}
       <Text style={ui.label}>First name</Text>
       <TextInput style={ui.input} value={first} onChangeText={setFirst} editable={!busy} maxLength={80} autoCapitalize="words" accessibilityLabel="First name" />
       <Text style={ui.label}>Last name</Text>

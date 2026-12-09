@@ -41,6 +41,7 @@ create table auth.users(
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
+create table auth.mfa_factors(id uuid primary key, user_id uuid not null, status text not null);
 create table auth.identities(
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null,

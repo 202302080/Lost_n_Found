@@ -10,6 +10,7 @@ begin;
 drop trigger if exists on_auth_user_created on auth.users;
 
 -- These policies live on a shared Supabase table and must be removed explicitly.
+drop policy if exists foundit_require_mfa on storage.objects;
 drop policy if exists images_read on storage.objects;
 drop policy if exists images_insert_own on storage.objects;
 drop policy if exists images_update_own on storage.objects;
@@ -199,6 +200,10 @@ drop function if exists public.reopen_returned_post(uuid);
 drop table if exists public.post_claims;
 drop table if exists public.post_reports;
 drop table if exists public.posts;
+drop function if exists public.get_my_profile_contact();
+drop function if exists public.save_my_profile_contact(text,text);
+drop function if exists public.complete_profile_onboarding();
+drop table if exists private.profile_contact;
 drop table if exists public.profiles;
 
 drop function if exists private.sync_post_images();
@@ -207,6 +212,7 @@ drop function if exists private.create_profile();
 drop function if exists private.touch_updated_at();
 drop function if exists private.is_cvsu_campus_location(double precision,double precision);
 drop function if exists private.is_verified_cvsu_user();
+drop function if exists private.mfa_session_allowed();
 drop function if exists public.hook_restrict_signup_to_cvsu(jsonb);
 
 commit;

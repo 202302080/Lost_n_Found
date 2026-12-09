@@ -1,3 +1,5 @@
+import PasswordChecklist from '../../components/PasswordChecklist'
+import { passwordError } from '../../lib/password-validation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BackHandler, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -62,7 +64,8 @@ export default function ChangePassword() {
     if (busyRef.current) return
     setMessage(''); setNotice('')
     if (!currentPassword) return setMessage('Enter your current password.')
-    if (password.length < 8) return setMessage('Use a new password of at least 8 characters.')
+    const passwordProblem = passwordError(password)
+    if (passwordProblem) return setMessage(passwordProblem)
     if (password === currentPassword) return setMessage('Choose a password different from your current password.')
     if (password !== confirmation) return setMessage('Your new passwords do not match.')
     if (!user?.email || !user?.id) return setMessage('Your account is unavailable. Please sign in again.')
@@ -126,7 +129,7 @@ export default function ChangePassword() {
         <Text style={[ui.muted, { lineHeight: 21, marginBottom: 14 }]}>Enter your current password and choose a new one. We’ll send a code to your email to confirm it’s you.</Text>
         <PasswordField label="Current password" value={currentPassword} onChangeText={setCurrentPassword} autoComplete="current-password" />
         <PasswordField label="New password" value={password} onChangeText={setPassword} autoComplete="new-password" />
-        <Text style={[ui.muted, { marginTop: 6 }]}>Use at least 8 characters.</Text>
+        <PasswordChecklist password={password} />
         <PasswordField label="Confirm new password" value={confirmation} onChangeText={setConfirmation} autoComplete="new-password" />
       </> : <>
         <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}><Ionicons name="mail-outline" size={27} color={C.green} /></View>

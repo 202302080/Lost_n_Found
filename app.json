@@ -40,8 +40,8 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow LostnFound to use your camera to take photos for posts.",
-          "photosPermission": "Allow LostnFound to choose photos for posts."
+          "cameraPermission": "Allow LostnFound to use your camera to take profile and post photos.",
+          "photosPermission": "Allow LostnFound to choose profile and post photos."
         }
       ],
       [

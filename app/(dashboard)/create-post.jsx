@@ -1,5 +1,7 @@
+import { useLocalSearchParams } from 'expo-router'
 import PostForm from '../../components/PostForm'
 
 export default function CreatePost() {
-  return <PostForm showBack backHref="/(dashboard)/actions" doneHref="/(dashboard)/my-posts" />
+  const { type } = useLocalSearchParams()
+  return <PostForm initialType={type === 'found' ? 'found' : 'lost'} showBack backHref="/(dashboard)/actions" doneHref="/(dashboard)/my-posts" />
 }

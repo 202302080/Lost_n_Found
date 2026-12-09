@@ -19,7 +19,6 @@ export default function RespondToPost() {
   const { user } = useUser(); const { keyboardOpen } = useKeyboardOcclusion()
   const [post, setPost] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState('')
   const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false); const [requestId, setRequestId] = useState(null)
-  const [contact, setContact] = useState(''); const [messenger, setMessenger] = useState('')
   const [existingRequest, setExistingRequest] = useState(null); const [discardAction, setDiscardAction] = useState(null); const [allowLeave, setAllowLeave] = useState(false)
   const [footerHeight, setFooterHeight] = useState(0); const busyRef = useRef(false)
   const load = useCallback(async () => {
@@ -30,20 +29,21 @@ export default function RespondToPost() {
     finally { setLoading(false) }
   }, [id])
   useEffect(() => { load() }, [load])
-  usePreventRemove(!allowLeave && (!!message.length || !!contact.length || !!messenger.length || busy), ({ repeat }) => { if (!busyRef.current) setDiscardAction(() => repeat) })
+  usePreventRemove(!allowLeave && (!!message.length || busy), ({ repeat }) => { if (!busyRef.current) setDiscardAction(() => repeat) })
   useEffect(() => { if (allowLeave && discardAction) { const repeat = discardAction; setDiscardAction(null); repeat() } }, [allowLeave, discardAction])
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/(dashboard)/feed') }
   async function send() {
     if (busyRef.current || !post) return
     if (message.trim().length < 10) { setError('Please provide at least 10 characters.'); return }
-    if (!/^09[0-9]{9}$/.test(contact)) { setError('Enter an 11-digit Philippine mobile number starting with 09.'); return }
-    if (!messenger.trim()) { setError('Enter your Messenger account.'); return }
     busyRef.current = true; setBusy(true); setError(''); setExistingRequest(null)
     try {
-      const { data, error: err } = await supabase.rpc('create_post_claim_with_contact', { p_post_id: post.id, p_details: message.trim(), p_contact: contact, p_messenger: messenger.trim() })
+      const { data: contact, error: contactError } = await supabase.rpc('get_my_profile_contact').maybeSingle()
+      if (contactError) throw contactError
+      if (!contact) throw new Error('Add your contact details in your profile before sending a request.')
+      const { data, error: err } = await supabase.rpc('create_post_claim_with_contact', { p_post_id: post.id, p_details: message.trim(), p_contact: contact.contact, p_messenger: contact.messenger })
       if (err) throw err
       if (!data) throw new Error('Request ID unavailable')
-      setMessage(''); setContact(''); setMessenger(''); setRequestId(data)
+      setMessage(''); setRequestId(data)
     } catch (e) {
       if (e.code === '23505' || e.message === 'A handover is already in progress.' || e.message === 'An active request already exists for this item.') {
         const { data: state } = await supabase.rpc('get_post_request_state', { p_post_id: post.id }).maybeSingle()
@@ -62,13 +62,12 @@ export default function RespondToPost() {
         {requestId ? <View style={{ alignItems: 'center', paddingVertical: 24 }}><View style={{ width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: C.sage }}><Ionicons name="checkmark" size={32} color={C.green} /></View><Text style={[ui.heading, { marginTop: 18, textAlign: 'center' }]}>Your request was sent</Text><Text style={[ui.muted, { marginTop: 8, lineHeight: 21, textAlign: 'center' }]}>You can follow its progress and contact the poster in your request.</Text></View> : <>
           <Text style={[ui.heading, { fontSize: 18, marginBottom: 8 }]}>Your message</Text><Text style={[ui.muted, { lineHeight: 21, marginBottom: 14 }]}>{post.type === 'found' ? 'Describe a detail not shown in the post so the finder can help verify that the item is yours.' : 'Tell the poster where or how you found the item so they can recognize it.'}</Text>
           <TextInput multiline maxLength={1000} value={message} onChangeText={value => { setMessage(value); if (error) setError('') }} editable={!busy && !!canRespond} accessibilityLabel="Your message, at least 10 characters" placeholder={post.type === 'found' ? 'Describe a detail about the item' : 'Where or how did you find it?'} style={[ui.input, { minHeight: 140, textAlignVertical: 'top' }]} /><Text style={[ui.muted, { fontSize: 12, marginTop: 8, textAlign: 'right' }]}>{message.length} / 1000 · At least 10 characters</Text>
-          <Text style={[ui.heading, { fontSize: 18, marginTop: 24, marginBottom: 4 }]}>Your contact details</Text><Text style={[ui.muted, { lineHeight: 20, marginBottom: 6 }]}>The poster can see these after accepting your request.</Text>
-          <Text style={ui.label}>Contact number</Text><TextInput value={contact} onChangeText={value => setContact(value.replace(/\D/g, '').slice(0, 11))} editable={!busy && !!canRespond} keyboardType="number-pad" maxLength={11} accessibilityLabel="Contact number, 11 digits starting with 09" placeholder="09XXXXXXXXX" style={ui.input} />
-          <Text style={ui.label}>Messenger account</Text><TextInput value={messenger} onChangeText={setMessenger} editable={!busy && !!canRespond} maxLength={200} accessibilityLabel="Messenger account" placeholder="Messenger name" style={ui.input} />
+          <Text style={[ui.muted, { marginTop: 16, lineHeight: 20 }]}>Your profile contact details are shared after the poster accepts your request.</Text>
           <View style={[ui.row, { alignItems: 'flex-start', gap: 10, backgroundColor: C.group, borderRadius: 14, padding: 14, marginTop: 20 }]}><Ionicons name="lock-closed-outline" size={19} color={C.green} /><Text style={[ui.muted, { flex: 1, lineHeight: 20 }]}>Only you and the poster can see this request. Avoid sharing sensitive information. Some offensive words are masked.</Text></View>
           {!canRespond && <Text style={ui.error}>{post.user_id === user?.id ? 'You cannot respond to your own post.' : 'This post is no longer active.'}</Text>}
         </>}
       </> : null}
+      {error?.includes('contact details in your profile') && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/contact-details')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: C.green, fontWeight: '700' }}>Add contact details</Text></TouchableOpacity>}
       {!!error && <Text style={[ui.error, { marginTop: 14 }]} accessibilityLiveRegion="polite">{error}</Text>}
       {!loading && !post && <TouchableOpacity style={[ui.outline, { marginTop: 12 }]} onPress={load} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Try again</Text></TouchableOpacity>}
     </KeyboardAwareScrollView>
