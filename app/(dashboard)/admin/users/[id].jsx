@@ -162,7 +162,7 @@ export default function AdminUser() {
             </>}
           </Section>
 
-          <Section title="Restrictions" subtitle={`Current level: ${restrictionLevelLabel[payload.restriction_level] || 'No restriction'}.`}>
+          <Section title="Restrictions" subtitle={`Current level: ${restrictionLevelLabel[payload.restriction_level] || 'No restriction'} · Warnings (90d): ${restrictions.filter(r => r.kind === 'warning' && !r.revoked_at && new Date(r.created_at) >= new Date(Date.now() - 90 * 86400000)).length} / 3.`}>
             {activeRestrictions.length === 0 && <Text style={[ui.muted, { lineHeight: 20 }]}>No active restrictions.</Text>}
             {visibleRestrictions.map(item => {
               const active = !item.revoked_at && (!item.ends_at || new Date(item.ends_at) > new Date())
@@ -170,7 +170,7 @@ export default function AdminUser() {
                 <View style={[ui.row, { justifyContent: 'space-between', gap: 8 }]}><Text style={{ color: C.text, fontWeight: '700' }}>{restrictionKindLabel[item.kind] || item.kind}</Text><Text style={[ui.muted, { fontSize: 12 }]}>{item.revoked_at ? 'Lifted' : active ? 'Active' : 'Expired'}</Text></View>
                 <Text style={[ui.muted, { lineHeight: 20, marginTop: 4 }]}>{item.reason}</Text>
                 <Text style={[ui.muted, { fontSize: 12, marginTop: 4 }]}>{new Date(item.created_at).toLocaleString()}{item.ends_at ? ` · Ends ${new Date(item.ends_at).toLocaleString()}` : ''}</Text>
-                {active && <TouchableOpacity accessibilityRole="button" onPress={() => { setLiftTarget(item); setSheetError(''); setSheet('lift') }} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Lift restriction</Text></TouchableOpacity>}
+                {active && item.kind !== 'warning' && <TouchableOpacity accessibilityRole="button" onPress={() => { setLiftTarget(item); setSheetError(''); setSheet('lift') }} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Lift restriction</Text></TouchableOpacity>}
               </View>
             })}
             {restrictions.length > 3 && <ExpandToggle expanded={expanded.restrictions} count={restrictions.length} noun="restrictions" onPress={() => toggle('restrictions')} />}
@@ -229,7 +229,7 @@ export default function AdminUser() {
       </View>
     </Modal>
 
-    {!!sheet && SHEETS[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) { setSheet(''); setLiftTarget(null); setRestrictionEnd({ date: '', time: '' }) } }} title={SHEETS[sheet].title} label={SHEETS[sheet].label} placeholder={SHEETS[sheet].placeholder} submitLabel={SHEETS[sheet].submitLabel} busy={actionBusy} error={sheetError} onSubmit={runSheet} hint={sheet === 'revoke_session' ? 'Existing access tokens may remain valid until they expire. The user can sign in again unless their account is restricted.' : sheet === 'restrict' ? 'Warnings notify the account but do not limit it. Limited accounts can browse but cannot create requests, messages or reports. Leave the end date blank for no automatic expiry.' : undefined}>
+    {!!sheet && SHEETS[sheet] && <AdminActionSheet visible onClose={() => { if (!actionBusy) { setSheet(''); setLiftTarget(null); setRestrictionEnd({ date: '', time: '' }) } }} title={SHEETS[sheet].title} label={SHEETS[sheet].label} placeholder={SHEETS[sheet].placeholder} submitLabel={SHEETS[sheet].submitLabel} busy={actionBusy} error={sheetError} onSubmit={runSheet} hint={sheet === 'revoke_session' ? 'Existing access tokens may remain valid until they expire. The user can sign in again unless their account is restricted.' : sheet === 'restrict' ? 'Warnings notify the account and cannot be lifted. Every 3rd warning within 90 days triggers an automatic 3-day suspension. Limited accounts can browse but cannot create requests, messages or reports. Leave the end date blank for no automatic expiry.' : undefined}>
       {sheet === 'restrict' && <>
         <ChoiceRow label="RESTRICTION TYPE" value={restrictionKind} onChange={setRestrictionKind} options={RESTRICTION_KINDS.map(value => ({ value, label: restrictionKindLabel[value] }))} />
         {restrictionKind === 'limited' && <FilterDateField label="End date (optional)" date={restrictionEnd.date} time={restrictionEnd.time} onChange={setRestrictionEnd} />}
