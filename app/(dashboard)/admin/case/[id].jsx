@@ -6,13 +6,11 @@ import { KeyboardAvoidingView, KeyboardAwareScrollView } from "react-native-keyb
 import { PageHeader } from "../../../../components/AccountUI";
 import { CasePriorityBadge, CaseSourceBadge, CaseStatusBadge } from "../../../../components/admin/AdminBadges";
 import AdminActionSheet from "../../../../components/admin/AdminActionSheet";
-import FilterDateField from "../../../../components/FilterDateField";
 import { C, ui } from "../../../../components/AppUI";
 import { RequestDetailSkeleton } from "../../../../components/MotionUI";
 import { useToast } from "../../../../components/Toast";
 import { useIsAdmin } from "../../../../hooks/useIsAdmin";
 import {
-	auditActionLabel,
 	CASE_OUTCOMES,
 	CASE_PRIORITIES,
 	CASE_STATUSES,
@@ -23,9 +21,6 @@ import {
 	caseSubject,
 	isCaseContentHidden,
 	personName,
-	RESTRICTION_KINDS,
-	restrictionEndIso,
-	restrictionKindLabel,
 } from "../../../../lib/admin";
 import { errorMessage } from "../../../../lib/errors";
 import { supabase } from "../../../../lib/supabase";
@@ -105,10 +100,6 @@ export default function AdminCase() {
 	const [sheet, setSheet] = useState("");
 	const [sheetError, setSheetError] = useState("");
 	const [actionBusy, setActionBusy] = useState(false);
-	const [restrictionKind, setRestrictionKind] = useState("warning");
-	const [restrictionEnd, setRestrictionEnd] = useState({ date: "", time: "" });
-	const [restrictionTarget, setRestrictionTarget] = useState(null);
-	const [showAllRestrictions, setShowAllRestrictions] = useState(false);
 	const revision = useRef(0);
 
 	const load = useCallback(async () => {
@@ -128,7 +119,6 @@ export default function AdminCase() {
 			setFormError("");
 			setContacts(null);
 			setContactError("");
-			setShowAllRestrictions(false);
 			try {
 				const { data: contactData, error: contactErr } = await supabase.rpc("admin_get_case_contact", { p_case_id: data.case.id });
 				if (contactErr) throw contactErr;
@@ -158,47 +148,14 @@ export default function AdminCase() {
 	const subject = caseSubject(source, payload?.claim);
 	const hidden = isCaseContentHidden(source);
 	const canHide = !!source && (source.kind === "post_report" || source.kind === "chat_report");
-	const activeRestrictions = (payload?.restrictions || []).filter(
-		(item) => !item.revoked_at && (!item.ends_at || new Date(item.ends_at) > new Date()),
-	);
-	const inactiveRestrictions = (payload?.restrictions || []).filter(
-		(item) => item.revoked_at || (item.ends_at && new Date(item.ends_at) <= new Date()),
-	);
-	const visibleInactiveRestrictions = showAllRestrictions ? inactiveRestrictions : inactiveRestrictions.slice(0, 3);
 
-	function openSheet(type, target = null) {
-		setSheet(type);
-		setSheetError("");
-		setRestrictionTarget(target);
-		if (type === "restrict") {
-			setRestrictionKind("warning");
-			setRestrictionEnd({ date: "", time: "" });
-		}
+	function openUser(userId) {
+		if (userId) router.push({ pathname: "/(dashboard)/admin/users/[id]", params: { id: userId } });
 	}
 
-	function renderRestriction(item) {
-		const active = !item.revoked_at && (!item.ends_at || new Date(item.ends_at) > new Date());
-		return (
-			<View key={item.id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
-				<View style={[ui.row, { justifyContent: "space-between", gap: 8 }]}>
-					<Text style={{ color: C.text, fontWeight: "700" }}>{restrictionKindLabel[item.kind] || item.kind}</Text>
-					<Text style={[ui.muted, { fontSize: 12 }]}>{item.revoked_at ? "Lifted" : active ? "Active" : "Expired"}</Text>
-				</View>
-				<Text style={[ui.muted, { lineHeight: 20, marginTop: 4 }]}>{item.reason}</Text>
-				<Text style={[ui.muted, { fontSize: 12, marginTop: 4 }]}>
-					{new Date(item.created_at).toLocaleString()}
-					{item.ends_at ? ` · Ends ${new Date(item.ends_at).toLocaleString()}` : ""}
-				</Text>
-				{active && (
-					<TouchableOpacity
-						accessibilityRole="button"
-						onPress={() => openSheet("lift", item)}
-						style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
-						<Text style={{ color: C.green, fontWeight: "700" }}>Lift restriction</Text>
-					</TouchableOpacity>
-				)}
-			</View>
-		);
+	function openSheet(type) {
+		setSheet(type);
+		setSheetError("");
 	}
 
 	async function saveCase() {
@@ -250,26 +207,14 @@ export default function AdminCase() {
 			else if (sheet === "reply") result = await supabase.rpc("admin_reply_reporter", { p_case_id: caseRow.id, p_body: text });
 			else if (sheet === "hide") result = await supabase.rpc("admin_hide_content", { p_case_id: caseRow.id, p_reason: text });
 			else if (sheet === "restore") result = await supabase.rpc("admin_restore_content", { p_case_id: caseRow.id, p_reason: text });
-			else if (sheet === "restrict")
-				result = await supabase.rpc("admin_restrict_account", {
-					p_user_id: caseRow.reported_user_id,
-					p_kind: restrictionKind,
-					p_reason: text,
-					p_ends_at: restrictionKind === "limited" ? restrictionEndIso(restrictionEnd) : null,
-				});
-			else if (sheet === "lift")
-				result = await supabase.rpc("admin_lift_restriction", { p_restriction_id: restrictionTarget?.id, p_reason: text });
 			if (result?.error) throw result.error;
 			const messages = {
 				note: "Internal note added.",
 				reply: "Reply sent to the reporter.",
 				hide: "Content hidden.",
 				restore: "Content restored.",
-				restrict: "Account restricted.",
-				lift: "Restriction lifted.",
 			};
 			setSheet("");
-			setRestrictionEnd({ date: "", time: "" });
 			toast(messages[sheet] || "Saved.");
 			await load();
 		} catch (e) {
@@ -313,19 +258,6 @@ export default function AdminCase() {
 			submitLabel: "Restore content",
 			hint: "The content returns to normal views.",
 		},
-		restrict: {
-			title: "Restrict reported account",
-			label: "Reason for restriction",
-			placeholder: "What did this account do?",
-			submitLabel: "Apply restriction",
-			hint: "Warnings notify the account but do not limit it. Limited accounts cannot create requests, messages or reports. Suspended accounts cannot use the app. Leave the end date blank for no automatic expiry.",
-		},
-		lift: {
-			title: "Lift restriction",
-			label: "Reason for lifting",
-			placeholder: "Why can this restriction be lifted?",
-			submitLabel: "Lift restriction",
-		},
 	};
 
 	return (
@@ -362,13 +294,36 @@ export default function AdminCase() {
 						</View>
 						<View style={[ui.card, { padding: 15 }]}>
 							<Text style={{ color: C.text, fontSize: 18, fontWeight: "700" }}>{subject}</Text>
-							<Text style={[ui.muted, { marginTop: 6, lineHeight: 20 }]}>
-								Reported by {personName(payload.reporter, "Unknown reporter")} · {new Date(caseRow.created_at).toLocaleString()}
-							</Text>
+							<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+								<Text style={ui.muted}>Reported by </Text>
+								{payload.reporter?.id ? (
+									<TouchableOpacity
+										accessibilityRole="button"
+										accessibilityLabel={`Open profile for ${personName(payload.reporter)}`}
+										onPress={() => openUser(payload.reporter.id)}
+										style={{ minHeight: 44, justifyContent: "center" }}>
+										<Text style={{ color: C.green, fontWeight: "700" }}>{personName(payload.reporter)}</Text>
+									</TouchableOpacity>
+								) : (
+									<Text style={ui.muted}>Unknown reporter</Text>
+								)}
+								<Text style={ui.muted}> · {new Date(caseRow.created_at).toLocaleString()}</Text>
+							</View>
 							{!!payload.reported_user && (
-								<Text style={[ui.muted, { marginTop: 4, lineHeight: 20 }]}>
-									Reported account: {personName(payload.reported_user)}
-								</Text>
+								<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: 4 }}>
+									<Text style={ui.muted}>Reported account: </Text>
+									{payload.reported_user.id ? (
+										<TouchableOpacity
+											accessibilityRole="button"
+											accessibilityLabel={`Open profile for ${personName(payload.reported_user)}`}
+											onPress={() => openUser(payload.reported_user.id)}
+											style={{ minHeight: 44, justifyContent: "center" }}>
+											<Text style={{ color: C.green, fontWeight: "700" }}>{personName(payload.reported_user)}</Text>
+										</TouchableOpacity>
+									) : (
+										<Text style={ui.muted}>{personName(payload.reported_user)}</Text>
+									)}
+								</View>
 							)}
 							<Text style={[ui.muted, { marginTop: 4, lineHeight: 20 }]}>
 								Version {caseRow.version}
@@ -545,40 +500,6 @@ export default function AdminCase() {
 							)}
 						</Section>
 
-						<Section title="Restrictions" subtitle="Restrictions apply to the reported account.">
-							{payload.reported_user ? (
-								<>
-									{activeRestrictions.length === 0 && <Text style={[ui.muted, { lineHeight: 20 }]}>No active restrictions.</Text>}
-									{activeRestrictions.map(renderRestriction)}
-									{visibleInactiveRestrictions.length > 0 && (
-										<Text style={[ui.muted, { fontSize: 12, fontWeight: "700", marginTop: 14 }]}>RESTRICTION HISTORY</Text>
-									)}
-									{visibleInactiveRestrictions.map(renderRestriction)}
-									{inactiveRestrictions.length > 3 && (
-										<TouchableOpacity
-											accessibilityRole="button"
-											accessibilityState={{ expanded: showAllRestrictions }}
-											onPress={() => setShowAllRestrictions((value) => !value)}
-											style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start", marginTop: 4 }}>
-											<Text style={{ color: C.green, fontWeight: "700" }}>
-												{showAllRestrictions
-													? "Show fewer restrictions"
-													: `Show all ${inactiveRestrictions.length} past restrictions`}
-											</Text>
-										</TouchableOpacity>
-									)}
-									<TouchableOpacity
-										accessibilityRole="button"
-										onPress={() => openSheet("restrict")}
-										style={[ui.outline, { marginTop: 12 }]}>
-										<Text style={{ color: C.green, fontWeight: "700" }}>Restrict account</Text>
-									</TouchableOpacity>
-								</>
-							) : (
-								<Text style={ui.muted}>The reported account is no longer available.</Text>
-							)}
-						</Section>
-
 						<Section title="Notes and replies" subtitle="Internal notes stay administrator-only. Replies are visible to the reporter.">
 							{(payload.comments || []).length === 0 && <Text style={ui.muted}>No notes or replies yet.</Text>}
 							{(payload.comments || []).map((comment) => (
@@ -629,29 +550,6 @@ export default function AdminCase() {
 								))}
 							</Section>
 						)}
-
-						<Section title="Audit log" subtitle="The latest administrative actions on this case.">
-							{(payload.audit || []).length === 0 && <Text style={ui.muted}>No administrative actions yet.</Text>}
-							{(payload.audit || [])
-								.slice(-20)
-								.reverse()
-								.map((entry, index) => (
-									<View
-										key={`${entry.created_at}-${index}`}
-										style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 9, marginTop: 9 }}>
-										<Text style={{ color: C.text, fontWeight: "600" }}>{auditActionLabel[entry.action] || entry.action}</Text>
-										<Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>
-											{entry.actor_name} · {new Date(entry.created_at).toLocaleString()}
-										</Text>
-									</View>
-								))}
-							<TouchableOpacity
-								accessibilityRole="button"
-								onPress={() => router.push({ pathname: "/(dashboard)/admin/audit", params: { case: caseRow?.id || id } })}
-								style={[ui.outline, { marginTop: 12 }]}>
-								<Text style={{ color: C.green, fontWeight: "700" }}>View full audit log</Text>
-							</TouchableOpacity>
-						</Section>
 					</>
 				)}
 			</KeyboardAwareScrollView>
@@ -662,7 +560,6 @@ export default function AdminCase() {
 					onClose={() => {
 						if (!actionBusy) {
 							setSheet("");
-							setRestrictionEnd({ date: "", time: "" });
 						}
 					}}
 					title={sheetProps[sheet].title}
@@ -673,26 +570,8 @@ export default function AdminCase() {
 					hint={sheetProps[sheet].hint}
 					busy={actionBusy}
 					error={sheetError}
-					onSubmit={submitSheet}>
-					{sheet === "restrict" && (
-						<>
-							<ChoiceRow
-								label="RESTRICTION TYPE"
-								value={restrictionKind}
-								onChange={setRestrictionKind}
-								options={RESTRICTION_KINDS.map((value) => ({ value, label: restrictionKindLabel[value] }))}
-							/>
-							{restrictionKind === "limited" && (
-								<FilterDateField
-									label="End date (optional)"
-									date={restrictionEnd.date}
-									time={restrictionEnd.time}
-									onChange={setRestrictionEnd}
-								/>
-							)}
-						</>
-					)}
-				</AdminActionSheet>
+					onSubmit={submitSheet}
+				/>
 			)}
 		</KeyboardAvoidingView>
 	);
