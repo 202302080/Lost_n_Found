@@ -1,5 +1,5 @@
 import { Badge } from '../AppUI'
-import { casePriorityLabel, caseSourceLabel, caseStatusLabel, claimStatusLabel, itemStatusLabel, itemTypeLabel, restrictionLevelLabel } from '../../lib/admin'
+import { bugSeverityLabel, bugStatusLabel, casePriorityLabel, caseSourceLabel, caseStatusLabel, claimStatusLabel, itemStatusLabel, itemTypeLabel, restrictionLevelLabel } from '../../lib/admin'
 
 export function CaseStatusBadge({ status }) {
   return <Badge label={caseStatusLabel[status] || status || 'Unknown'} tone={status === 'resolved' ? 'green' : status === 'in_review' ? 'orange' : 'grey'} />
@@ -54,4 +54,14 @@ export function HiddenResponseBadge({ hidden }) {
 export function ReportCountBadge({ count }) {
   const value = Number(count) || 0
   return value > 0 ? <Badge label={`${value} report${value === 1 ? '' : 's'}`} tone="red" /> : null
+}
+
+export function BugStatusBadge({ status }) {
+  const tone = status === 'resolved' ? 'green' : status === 'in_progress' ? 'orange' : status === 'closed' ? 'grey' : 'red'
+  return <Badge label={bugStatusLabel[status] || status || 'Open'} tone={tone} />
+}
+
+export function BugSeverityBadge({ severity }) {
+  const tone = severity === 'critical' ? 'red' : severity === 'high' ? 'orange' : severity === 'normal' ? 'green' : 'grey'
+  return <Badge label={bugSeverityLabel[severity] || severity || 'Normal'} tone={tone} />
 }

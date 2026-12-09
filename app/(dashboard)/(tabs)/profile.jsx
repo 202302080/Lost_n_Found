@@ -117,7 +117,9 @@ export default function Profile() {
 		<View style={ui.page}>
 			<ScrollView contentContainerStyle={[ui.content, { paddingTop: 8, paddingBottom: 30 }]}>
 				<View style={ui.tabHeader}>
-					<Text accessibilityRole="header" style={ui.title}>{isAdmin ? "Administrator" : "Profile"}</Text>
+					<Text accessibilityRole="header" style={ui.title}>
+						{isAdmin ? "Administrator" : "Profile"}
+					</Text>
 				</View>
 				<View style={{ alignItems: "center", paddingTop: 24, paddingBottom: 8 }}>
 					<View>
@@ -194,11 +196,10 @@ export default function Profile() {
 							onPress={() => router.push("/(dashboard)/admin/audit")}
 						/>
 						<AccountRow
-							icon="tools"
-							title="Administrator tools"
-							subtitle="Remaining administration modules"
-							onPress={() => router.push("/(dashboard)/admin")}
-							last
+							icon="bug-outline"
+							title="Bug reports"
+							subtitle="Review system bug reports"
+							onPress={() => router.push("/(dashboard)/admin/bugs")}
 						/>
 					</Section>
 				)}
@@ -273,8 +274,18 @@ export default function Profile() {
 				)}
 				{!suspended && (
 					<Section title="Account & security">
-						<AccountRow icon="card-account-phone-outline" title="Contact details" subtitle="Contact number and Messenger" onPress={() => router.push("/(dashboard)/contact-details")} />
-						<AccountRow icon="shield-key-outline" title="Two-factor authentication" subtitle="Manage authenticators" onPress={() => router.push("/(dashboard)/two-factor")} />
+						<AccountRow
+							icon="card-account-phone-outline"
+							title="Contact details"
+							subtitle="Contact number and Messenger"
+							onPress={() => router.push("/(dashboard)/contact-details")}
+						/>
+						<AccountRow
+							icon="shield-key-outline"
+							title="Two-factor authentication"
+							subtitle="Manage authenticators"
+							onPress={() => router.push("/(dashboard)/two-factor")}
+						/>
 						<AccountRow icon="lock-outline" title="Change password" onPress={() => router.push("/(dashboard)/change-password")} />
 						<AccountRow
 							icon="devices"
@@ -311,7 +322,22 @@ export default function Profile() {
 					</Section>
 				)}
 				<Section title="Help & information">
-					{!suspended && <AccountRow icon="compass-outline" title="App walkthrough" subtitle="Explore how to find and return items" onPress={() => walkthrough?.replay()} />}
+					{!suspended && (
+						<AccountRow
+							icon="compass-outline"
+							title="App walkthrough"
+							subtitle="Explore how to find and return items"
+							onPress={() => walkthrough?.replay()}
+						/>
+					)}
+					{!suspended && (
+						<AccountRow
+							icon="bug-outline"
+							title="Report a bug"
+							subtitle="Report crashes or app issues"
+							onPress={() => router.push("/(dashboard)/report-bug")}
+						/>
+					)}
 					<AccountRow icon="book-open-page-variant-outline" title="Claiming guidance" onPress={() => openDialog("guidance")} />
 					<AccountRow
 						icon="file-document-outline"

@@ -343,6 +343,12 @@ export default function AdminDashboard({ mode = "full" }) {
 			subtitle: "Every administrative action.",
 			onPress: () => router.push("/(dashboard)/admin/audit"),
 		},
+		{
+			icon: "bug-outline",
+			title: "Bug reports",
+			subtitle: "Triage user-reported app issues.",
+			onPress: () => router.push("/(dashboard)/admin/bugs"),
+		},
 	];
 
 	return (
