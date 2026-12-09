@@ -1,2 +1,2 @@
-import MfaSettings from '../../components/MfaSettings'
-export default function TwoFactor() { return <MfaSettings /> }
+import { Redirect } from 'expo-router'
+export default function TwoFactor() { return <Redirect href="/(dashboard)/change-password" /> }

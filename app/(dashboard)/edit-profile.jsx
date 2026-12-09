@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActionSheetIOS, Alert, BackHandler, Keyboard, Platform, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useKeyboardOcclusion } from '../../hooks/useKeyboardOcclusion'
@@ -24,12 +24,28 @@ export default function EditProfile({ onBack }) {
   const toast = useToast()
   const [first, setFirst] = useState(user?.firstName || '')
   const [last, setLast] = useState(user?.lastName || '')
+  const [contact, setContact] = useState('')
+  const [messenger, setMessenger] = useState('')
+  const [savedContact, setSavedContact] = useState(null)
+  const [contactLoaded, setContactLoaded] = useState(false)
+  const [contactLoadError, setContactLoadError] = useState('')
   const [selectedPhoto, setSelectedPhoto] = useState(null)
   const [photoSourceOpen, setPhotoSourceOpen] = useState(false)
   const picking = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const hasChanges = !!selectedPhoto || first.trim() !== (user?.firstName || '').trim() || last.trim() !== (user?.lastName || '').trim()
+  const contactChanged = contactLoaded && (contact !== savedContact.contact || messenger.trim() !== savedContact.messenger)
+  const hasChanges = !!selectedPhoto || first.trim() !== (user?.firstName || '').trim() || last.trim() !== (user?.lastName || '').trim() || contactChanged
+  const loadContact = useCallback(async () => {
+    setContactLoadError('')
+    try {
+      const { data, error: err } = await supabase.rpc('get_my_profile_contact').maybeSingle()
+      if (err) throw err
+      const saved = { contact: data?.contact || '', messenger: data?.messenger || '' }
+      setContact(saved.contact); setMessenger(saved.messenger); setSavedContact(saved); setContactLoaded(true)
+    } catch (err) { setContactLoadError(errorMessage(err, 'Could not load your contact details. Please try again.')) }
+  }, [])
+  useEffect(() => { loadContact() }, [loadContact])
   const goBack = useCallback(() => {
     if (onBack) onBack()
     else if (router.canGoBack()) router.back()
@@ -42,10 +58,19 @@ export default function EditProfile({ onBack }) {
   }, [goBack]))
 
   async function save() {
+    if (busy || !contactLoaded) return
     if (!first.trim() || !last.trim()) { setError('Enter your first and last name.'); return }
+    if (contactChanged && !/^09[0-9]{9}$/.test(contact)) { setError('Enter an 11-digit Philippine mobile number starting with 09.'); return }
+    if (contactChanged && !messenger.trim()) { setError('Enter your Messenger account.'); return }
     setBusy(true); setError('')
     let path
+    let contactSaved = false
     try {
+      if (contactChanged) {
+        const { error: contactError } = await supabase.rpc('save_my_profile_contact', { p_contact: contact, p_messenger: messenger.trim() })
+        if (contactError) throw contactError
+        setSavedContact({ contact, messenger: messenger.trim() }); contactSaved = true
+      }
       if (selectedPhoto) path = await uploadImage('avatars', user.id, selectedPhoto)
       const url = path ? await imageUrl('avatars', path) : null
       const changes = { first_name: first.trim(), last_name: last.trim(), ...(path ? { avatar_path: path } : {}) }
@@ -60,7 +85,7 @@ export default function EditProfile({ onBack }) {
       toast('Profile updated.')
     } catch (err) {
       if (path) console.warn('Avatar may need cleanup after an uncertain save.')
-      const text = errorMessage(err, 'Could not update your profile. Please try again.')
+      const text = contactSaved ? 'Contact details saved, but the rest of your profile could not be saved. Please try again.' : errorMessage(err, 'Could not update your profile. Please try again.')
       setError(text); toast(text, 'error')
     } finally { setBusy(false) }
   }
@@ -121,9 +146,17 @@ export default function EditProfile({ onBack }) {
       <Text style={ui.label}>CVSU email</Text>
       <TextInput style={[ui.input, { backgroundColor: '#efeee9', color: C.muted }]} value={user?.email || ''} editable={false} selectTextOnFocus={false} accessibilityLabel="CVSU email, read only" />
       <Text style={[ui.muted, { marginTop: 7 }]}>Your verified email cannot be changed here.</Text>
+      <Text style={[ui.heading, { fontSize: 17, marginTop: 24 }]}>Contact details</Text>
+      <Text style={[ui.muted, { lineHeight: 21, marginTop: 8 }]}>These details are used for new posts and requests and shared with the other participant during an accepted handover.</Text>
+      {contactLoadError ? <><Text style={ui.error} accessibilityLiveRegion="polite">{contactLoadError}</Text><TouchableOpacity accessibilityRole="button" onPress={loadContact} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Retry</Text></TouchableOpacity></> : !contactLoaded ? <Text style={[ui.muted, { marginTop: 12 }]}>Loading contact details...</Text> : <>
+        <Text style={ui.label}>Contact number</Text>
+        <TextInput style={ui.input} value={contact} onChangeText={value => setContact(value.replace(/\D/g, '').slice(0, 11))} editable={!busy} keyboardType="number-pad" maxLength={11} placeholder="09XXXXXXXXX" accessibilityLabel="Contact number, 11 digits starting with 09" />
+        <Text style={ui.label}>Messenger account</Text>
+        <TextInput style={ui.input} value={messenger} onChangeText={setMessenger} editable={!busy} maxLength={200} placeholder="Messenger name" accessibilityLabel="Messenger account" />
+      </>}
       {!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}
 
     </KeyboardAwareScrollView>
-    {hasChanges && <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}><View style={{ width: '100%', maxWidth: 588, alignSelf: 'center' }}><MotionPressable style={ui.button} disabled={busy} onPress={save} accessibilityRole="button"><Text style={ui.buttonText}>{busy ? 'Saving...' : 'Save changes'}</Text></MotionPressable></View></View>}
+    {hasChanges && <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}><View style={{ width: '100%', maxWidth: 588, alignSelf: 'center' }}><MotionPressable style={ui.button} disabled={busy || !contactLoaded} onPress={save} accessibilityRole="button" accessibilityState={{ disabled: busy || !contactLoaded }}><Text style={ui.buttonText}>{busy ? 'Saving...' : 'Save changes'}</Text></MotionPressable></View></View>}
   </KeyboardAvoidingView>
 }

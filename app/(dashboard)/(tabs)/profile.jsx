@@ -56,7 +56,7 @@ function AccountRow({ icon, title, subtitle, onPress, last = false }) {
 export default function Profile() {
 	const router = useRouter();
 	const walkthrough = useWalkthrough();
-	const { user, logout } = useUser();
+	const { user, logout, refreshProfile } = useUser();
 	const { isAdmin, error: adminError, refresh: refreshAdmin } = useIsAdmin();
 	const { pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications } = useNotifications();
 	const { level: accountLevel, endsAt, suspended, refresh: refreshAccountStatus } = useAccountStatus();
@@ -68,8 +68,8 @@ export default function Profile() {
 	const accountStatus = accountLevel && accountLevel !== "none" ? { restriction_level: accountLevel, ends_at: endsAt } : null;
 	useFocusEffect(
 		useCallback(() => {
-			if (user?.id) refreshAccountStatus();
-		}, [user?.id, refreshAccountStatus]),
+			if (user?.id) { refreshAccountStatus(); refreshProfile(); }
+		}, [user?.id, refreshAccountStatus, refreshProfile]),
 	);
 	const name = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() || "CVSU user";
 	const pushLabel =
@@ -107,7 +107,7 @@ export default function Profile() {
 		} catch (e) {
 			const message = String(e?.message || "");
 			setError(
-				/development build|project ID|Notifications are off|mobile app/.test(message)
+				e?.name === "PushSetupError" || /development build|project ID|Notifications are off|mobile app/.test(message)
 					? message
 					: errorMessage(e, "Could not update phone notifications. Please try again."),
 			);
@@ -123,7 +123,7 @@ export default function Profile() {
 				</View>
 				<View style={{ alignItems: "center", paddingTop: 24, paddingBottom: 8 }}>
 					<View>
-						<Avatar uri={user?.profilePic} size={96} />
+						<Avatar uri={user?.profilePic} size={96} cacheKey={user?.avatarPath ? `profile-avatar:${user.id}:${user.avatarPath}` : undefined} onImageError={() => refreshProfile({ forcePhoto: true })} />
 						{!suspended && (
 							<TouchableOpacity
 								accessibilityRole="button"
@@ -274,19 +274,7 @@ export default function Profile() {
 				)}
 				{!suspended && (
 					<Section title="Account & security">
-						<AccountRow
-							icon="card-account-phone-outline"
-							title="Contact details"
-							subtitle="Contact number and Messenger"
-							onPress={() => router.push("/(dashboard)/contact-details")}
-						/>
-						<AccountRow
-							icon="shield-key-outline"
-							title="Two-factor authentication"
-							subtitle="Manage authenticators"
-							onPress={() => router.push("/(dashboard)/two-factor")}
-						/>
-						<AccountRow icon="lock-outline" title="Change password" onPress={() => router.push("/(dashboard)/change-password")} />
+						<AccountRow icon="lock-outline" title="Sign-in security" subtitle="Password and 2FA" onPress={() => router.push("/(dashboard)/change-password")} />
 						<AccountRow
 							icon="devices"
 							title="Active sessions"

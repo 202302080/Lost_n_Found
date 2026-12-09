@@ -5127,3 +5127,65 @@ grant execute on function public.admin_restrict_account(uuid, text, text, timest
 
 commit;
 -- END MIGRATION 20261236000000_warning_limits_and_no_lift.sql
+
+-- BEGIN MIGRATION 20261236000000_list_cache_revision.sql
+begin;
+-- A coarse transactional revision covers list membership, joined names and moderation.
+-- A single row serializes increments, preventing committed changes from being missed.
+create table private.list_cache_revision (id boolean primary key default true check (id), revision bigint not null default 0);
+insert into private.list_cache_revision (id) values (true);
+revoke all on private.list_cache_revision from public, anon, authenticated;
+create function private.bump_list_cache_revision() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update private.list_cache_revision set revision = revision + 1 where id;
+  return null;
+end; $$;
+revoke all on function private.bump_list_cache_revision() from public, anon, authenticated;
+create trigger cache_revision_posts after insert or update or delete on public.posts for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_claims after insert or update or delete on public.post_claims for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_profiles after insert or update or delete on public.profiles for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_restrictions after insert or update or delete on private.account_restrictions for each statement execute function private.bump_list_cache_revision();
+create function public.get_list_cache_revision() returns text language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or not coalesce(private.is_verified_cvsu_user(), false) or not coalesce(private.mfa_session_allowed(), false) or coalesce(private.is_account_suspended(), false) then
+    raise exception 'Account access is unavailable';
+  end if;
+  return (select revision::text from private.list_cache_revision where id);
+end; $$;
+revoke all on function public.get_list_cache_revision() from public, anon, authenticated;
+grant execute on function public.get_list_cache_revision() to authenticated;
+commit;
+-- END MIGRATION 20261236000000_list_cache_revision.sql
+
+-- BEGIN MIGRATION 20261237000000_admin_cache_revision.sql
+begin;
+-- Admin lists and dashboard include moderation data and audit activity.
+create trigger cache_revision_cases after insert or update or delete on private.moderation_cases for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_audit after insert or update or delete on private.admin_audit_log for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_admins after insert or update or delete on private.admin_users for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_post_reports after insert or update or delete on public.post_reports for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_chat_reports after insert or update or delete on public.chat_reports for each statement execute function private.bump_list_cache_revision();
+create trigger cache_revision_appeals after insert or update or delete on private.handover_appeals for each statement execute function private.bump_list_cache_revision();
+create function public.get_admin_cache_revision() returns text language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not coalesce(private.is_admin(), false) or not coalesce(private.mfa_session_allowed(), false) then
+    raise exception 'Admin access required.';
+  end if;
+  return (select revision::text || ':' || current_date::text from private.list_cache_revision where id);
+end; $$;
+revoke all on function public.get_admin_cache_revision() from public, anon, authenticated;
+grant execute on function public.get_admin_cache_revision() to authenticated;
+commit;
+-- END MIGRATION 20261237000000_admin_cache_revision.sql
+
+-- BEGIN MIGRATION 20261238000000_notifications_realtime.sql
+begin;
+-- Only INSERT and UPDATE events are used by the client; recipient RLS remains in force.
+do $$ begin
+  if exists (select 1 from pg_catalog.pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_catalog.pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications') then
+    alter publication supabase_realtime add table public.notifications (id, recipient_id, read_at);
+  end if;
+end $$;
+commit;
+-- END MIGRATION 20261238000000_notifications_realtime.sql

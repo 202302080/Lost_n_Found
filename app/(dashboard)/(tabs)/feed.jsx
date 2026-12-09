@@ -1,6 +1,7 @@
 import { errorMessage } from '../../../lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Image, Keyboard, Pressable, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, AppState, FlatList, Keyboard, Pressable, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { Image } from 'expo-image'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
@@ -8,9 +9,9 @@ import { Badge, C, EmptyState, PostRow, ui } from '../../../components/AppUI'
 import { Avatar, PageHeader } from '../../../components/AccountUI'
 import MapSheet from '../../../components/MapSheet'
 import SheetFormScrollView from '../../../components/SheetFormScrollView'
-import { FadeIn, PostListSkeleton } from '../../../components/MotionUI'
+import { FadeIn, FeedSkeleton, PostListSkeleton } from '../../../components/MotionUI'
 import AdminDashboard from '../../../components/admin/AdminDashboard'
-import { listPosts } from '../../../lib/data'
+import { imageUrl, listPosts } from '../../../lib/data'
 import { postDateBound } from '../../../lib/postDateFilter'
 import PostTypeFilter from '../../../components/PostTypeFilter'
 import FilterDateField from '../../../components/FilterDateField'
@@ -18,18 +19,24 @@ import { useIsAdmin } from '../../../hooks/useIsAdmin'
 import { useUser } from '../../../hooks/useUser'
 import { useNotifications } from '../../../contexts/NotificationsContext'
 import { useTabletLayout } from '../../../lib/tabletLayout'
+import { useNetworkState } from 'expo-network'
+import { clearListCache, getListCache, getListRevision, putListCache } from '../../../lib/listCache'
 
 const PAGE_SIZE = 20
 function FeedCard({ post, onPress }) {
   return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${post.type} item: ${post.item}. Open post details`} onPress={onPress} style={[ui.card, { padding: 0, overflow: 'hidden', marginBottom: 16 }]}>
     <View style={[ui.row, { padding: 14, gap: 10 }]}><Avatar uri={post.avatar} size={40} /><View style={{ flex: 1 }}><Text style={{ color: C.text, fontWeight: '700' }}>{post.user}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>{new Date(post.created_at).toLocaleDateString()}</Text></View><Badge label={post.type} type={post.type} /></View>
-    {post.imageUrl ? <Image source={{ uri: post.imageUrl }} style={{ width: '100%', aspectRatio: 1.25, backgroundColor: C.group }} resizeMode="cover" /> : <View style={{ minHeight: 120, backgroundColor: C.group, justifyContent: 'center', alignItems: 'center' }}><Ionicons name="image-outline" size={32} color={C.muted} /><Text style={[ui.muted, { marginTop: 6 }]}>No photo provided</Text></View>}
+    {post.imageUrl ? <Image source={{ uri: post.imageUrl }} cachePolicy="memory" style={{ width: '100%', aspectRatio: 1.25, backgroundColor: C.group }} contentFit="cover" /> : <View style={{ minHeight: 120, backgroundColor: C.group, justifyContent: 'center', alignItems: 'center' }}><Ionicons name="image-outline" size={32} color={C.muted} /><Text style={[ui.muted, { marginTop: 6 }]}>No photo provided</Text></View>}
     <View style={{ padding: 14 }}><View style={[ui.row, { gap: 8, alignItems: 'flex-start' }]}><Text style={[ui.heading, { flex: 1, fontSize: 17 }]}>{post.item}</Text><Badge label={post.status || 'active'} type={post.status} /></View>{!!post.description && <Text numberOfLines={3} style={{ color: C.text, lineHeight: 21, marginTop: 7 }}>{post.description}</Text>}<View style={[ui.row, { gap: 5, marginTop: 10 }]}><Ionicons name="location-outline" size={16} color={C.muted} /><Text numberOfLines={1} style={[ui.muted, { flex: 1, fontSize: 13 }]}>{post.location}</Text></View><Text style={{ color: C.green, fontWeight: '700', marginTop: 12 }}>View post</Text></View>
   </TouchableOpacity>
 }
 
 export function FeedScreen({ allPosts = false }) {
-  const router = useRouter(); const params = useLocalSearchParams(); const { postsVersion } = useUser()
+  const router = useRouter(); const params = useLocalSearchParams(); const { postsVersion, user } = useUser()
+  const network = useNetworkState()
+  const offline = network.isConnected === false || network.isInternetReachable === false
+  const [resumeCount, setResumeCount] = useState(0)
+  useEffect(() => { const sub = AppState.addEventListener('change', state => { if (state === 'active') setResumeCount(value => value + 1) }); return () => sub.remove() }, [])
   const { unread, refresh: refreshNotifications } = useNotifications()
   const [posts, setPosts] = useState([]); const [type, setType] = useState(allPosts && ['all', 'lost', 'found'].includes(params.type) ? params.type : 'all'); const [status, setStatus] = useState(allPosts && ['active', 'returned', 'all'].includes(params.status) ? params.status : 'active')
   const [statusOpen, setStatusOpen] = useState(false)
@@ -72,7 +79,45 @@ export function FeedScreen({ allPosts = false }) {
   }, [allPosts, params.type, params.status, params.search, params.startDate, params.startTime, params.endDate, params.endTime, params.from, params.before])
   const hasFilters = Boolean(search.trim()) || type !== 'all' || status !== 'active' || Boolean(dateRange.from || dateRange.before)
   const searchPending = search !== query
+  const cacheKey = JSON.stringify(['feed', allPosts, type, status, query, dateRange.from, dateRange.before])
+  const cacheRevision = useRef(null)
+  const cacheImageTime = useRef(0)
+  const rowsRef = useRef([])
+  const prefetchAllowed = useRef(false)
+  const prefetchInFlight = useRef(false)
+  const prefetchRequested = useRef(false)
+  const prefetchSeen = useRef(new Set())
+  const lastVisibleIndex = useRef(-1)
+  const prefetchNext = useCallback(async () => {
+    if (!prefetchAllowed.current) return
+    if (prefetchInFlight.current) { prefetchRequested.current = true; return }
+    prefetchInFlight.current = true
+    try {
+      const candidates = rowsRef.current.slice(lastVisibleIndex.current + 1, lastVisibleIndex.current + 4)
+      for (const post of candidates) {
+        if (!prefetchAllowed.current) break
+        const url = post.imageUrl
+        if (!url || prefetchSeen.current.has(url)) continue
+        try {
+          if (await Image.prefetch(url, 'memory')) {
+            prefetchSeen.current.add(url)
+            if (prefetchSeen.current.size > 50) prefetchSeen.current.delete(prefetchSeen.current.values().next().value)
+          }
+        } catch (_) { /* A visible image can still load normally. */ }
+      }
+    } finally {
+      prefetchInFlight.current = false
+      if (prefetchRequested.current) { prefetchRequested.current = false; if (prefetchAllowed.current) prefetchNext() }
+    }
+  }, [])
+  const onViewableItemsChanged = useRef(({ viewableItems }) => {
+    const indexes = viewableItems.map(item => item.index).filter(index => index != null)
+    if (indexes.length) { lastVisibleIndex.current = Math.max(...indexes); prefetchNext() }
+  }).current
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 20 }).current
+  useEffect(() => { lastVisibleIndex.current = -1; prefetchSeen.current.clear() }, [cacheKey])
   const visiblePosts = searchPending ? [] : posts
+  useEffect(() => { if (!allPosts) prefetchNext() }, [posts, allPosts, prefetchNext])
   const requestId = useRef(0)
   const pendingPage = useRef(false)
   const searchTimer = useRef(null)
@@ -89,20 +134,60 @@ export function FeedScreen({ allPosts = false }) {
     setStatus('active')
     setDateRange({ startDate: '', startTime: '', endDate: '', endTime: '', from: null, before: null })
   }
-  const load = useCallback(async (next = 0) => {
+  const load = useCallback(async (next = 0, revision = null) => {
     if (next > 0 && pendingPage.current) return
     pendingPage.current = true
     const request = ++requestId.current; setLoading(true); setError('')
     try {
+      if (next && cacheRevision.current) { const currentRevision = await getListRevision(); if (request !== requestId.current) return; if (currentRevision !== cacheRevision.current) { await load(0, currentRevision); return } }
+      if (!next && !revision) { try { revision = await getListRevision() } catch (_) { revision = null } }
+      if (request !== requestId.current) return
       const result = await listPosts({ type: type === 'all' ? undefined : type, status: status === 'all' ? undefined : status, search: query, from: dateRange.from, before: dateRange.before, page: next, pageSize: PAGE_SIZE })
       if (request !== requestId.current) return
+      if (next && cacheRevision.current) { const currentRevision = await getListRevision(); if (request !== requestId.current) return; if (currentRevision !== cacheRevision.current) { await load(0, currentRevision); return } }
       const rows = Array.isArray(result) ? result : result.posts
-      setPosts(prev => next ? [...prev, ...rows] : rows); setPage(next); setMore(rows.length === PAGE_SIZE)
+      if (!next) { cacheRevision.current = revision; cacheImageTime.current = Date.now() }
+      const combined = next ? [...rowsRef.current, ...rows] : rows
+      rowsRef.current = combined; setPosts(combined)
+      if (cacheRevision.current) putListCache(user?.id, cacheKey, { rows: combined, page: next, more: rows.length === PAGE_SIZE, revision: cacheRevision.current, imageTime: cacheImageTime.current })
+      setPage(next); setMore(rows.length === PAGE_SIZE)
     }
     catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load posts. Please try again.')) } finally { if (request === requestId.current) { pendingPage.current = false; setLoading(false) } }
-  }, [allPosts, type, status, query, dateRange.from, dateRange.before])
-  useFocusEffect(useCallback(() => { load(0); refreshNotifications() }, [load, postsVersion, refreshNotifications]))
-  return <View style={ui.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: allPosts ? 18 : 8, flexGrow: 1 }, allPosts ? contentStyle : { maxWidth: 620 }]} onEndReached={() => { if (!allPosts && !loading && !error && !searchPending && more && posts.length) load(page + 1) }} onEndReachedThreshold={0.5} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
+  }, [allPosts, type, status, query, dateRange.from, dateRange.before, cacheKey, user?.id])
+  useFocusEffect(useCallback(() => {
+    let active = true
+    prefetchAllowed.current = false
+    const cached = getListCache(user?.id, cacheKey)
+    if (cached) { rowsRef.current = cached.rows; setPosts(cached.rows); setPage(cached.page); setMore(cached.more); setLoading(false); cacheRevision.current = cached.revision; cacheImageTime.current = cached.imageTime }
+    else { rowsRef.current = []; setPosts([]); setPage(0); setMore(true); setLoading(true) }
+    refreshNotifications()
+    if (offline) { if (cached) setError('Offline. Showing previously loaded posts.'); else { setLoading(false); setError('Connect to the internet to load posts.') } return () => { active = false; prefetchAllowed.current = false; requestId.current++ } }
+    ;(async () => {
+      try {
+        const revision = await getListRevision()
+        if (!active) return
+        if (cached && cached.revision === revision) {
+          if (Date.now() - cached.imageTime >= 45 * 60 * 1000) {
+            let imageRefreshFailed = false
+            const rows = await Promise.all(cached.rows.map(async post => {
+              const [avatar, postImage] = await Promise.all([imageUrl('avatars', post.profiles?.avatar_path), imageUrl('post-images', post.image_path)])
+              if ((post.profiles?.avatar_path && !avatar) || (post.image_path && !postImage)) imageRefreshFailed = true
+              return { ...post, avatar: avatar || post.avatar, imageUrl: postImage || post.imageUrl }
+            }))
+            if (!active) return
+            cacheImageTime.current = imageRefreshFailed ? cached.imageTime : Date.now(); rowsRef.current = rows; setPosts(rows)
+            putListCache(user?.id, cacheKey, { ...cached, rows, imageTime: cacheImageTime.current })
+          }
+          prefetchAllowed.current = !allPosts && network.type === 'WIFI'
+          prefetchNext(); setError(''); return
+        }
+        await load(0, revision)
+        if (active) { prefetchAllowed.current = !allPosts && network.type === 'WIFI'; prefetchNext() }
+      } catch (err) { if (active) { if (err?.message?.includes('Account access is unavailable')) { clearListCache(user?.id); rowsRef.current = []; setPosts([]); setLoading(false); setError('Account access is unavailable. Please reconnect or sign in again.') } else if (cached) setError('Could not check for updates. Showing previously loaded posts.'); else load(0) } }
+    })()
+    return () => { active = false; prefetchAllowed.current = false; requestId.current++; pendingPage.current = false }
+  }, [load, cacheKey, user?.id, postsVersion, refreshNotifications, offline, resumeCount, allPosts, network.type, prefetchNext]))
+  return <View style={ui.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" automaticOffset><FlatList key={`feed-${columns}`} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: gridGap } : undefined} data={visiblePosts} keyExtractor={item => item.id} onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={viewabilityConfig} style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: allPosts ? 18 : 8, flexGrow: 1 }, allPosts ? contentStyle : { maxWidth: 620 }]} onEndReached={() => { if (!allPosts && !loading && !error && !searchPending && more && posts.length) load(page + 1) }} onEndReachedThreshold={0.5} refreshControl={<RefreshControl refreshing={loading && page === 0} onRefresh={() => load(0)} />} keyboardShouldPersistTaps="handled"
     ListHeaderComponent={<>
       {allPosts ? <PageHeader title="All posts" onBack={() => router.canGoBack() ? router.back() : router.navigate('/(dashboard)/feed')} /> : <View style={[ui.tabHeader, { marginBottom: 16 }]}>
         <Text accessibilityRole="header" style={[ui.title, { flex: 1 }]}>Lost &amp; Found</Text>
@@ -114,7 +199,7 @@ export function FeedScreen({ allPosts = false }) {
       {!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => load()} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: '600' }}>Try again</Text></TouchableOpacity></View>}
     </>}
     renderItem={({ item }) => { const onPress = () => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } }); const row = <FadeIn>{allPosts ? <PostRow post={item} onPress={onPress} /> : <FeedCard post={item} onPress={onPress} />}</FadeIn>; return columns > 1 ? <View style={{ width: cellWidth }}>{row}</View> : row }}
-    ListEmptyComponent={searchPending || (loading && !posts.length) ? <PostListSkeleton count={allPosts ? 4 : 3} columns={columns} /> : !error ? <EmptyState icon={hasFilters ? 'search-outline' : 'file-tray-outline'} title={hasFilters ? 'No matching posts' : 'No active posts yet'} description={hasFilters ? 'Try a different search or filter.' : 'Lost and found posts will appear here.'} actionLabel={hasFilters ? 'Clear filters' : 'Create a post'} onAction={() => { if (hasFilters) clearFilters(); else router.navigate('/(dashboard)/create') }} /> : null}
+    ListEmptyComponent={searchPending || (loading && !posts.length) ? allPosts ? <PostListSkeleton count={4} columns={columns} /> : <FeedSkeleton /> : !error ? <EmptyState icon={hasFilters ? 'search-outline' : 'file-tray-outline'} title={hasFilters ? 'No matching posts' : 'No active posts yet'} description={hasFilters ? 'Try a different search or filter.' : 'Lost and found posts will appear here.'} actionLabel={hasFilters ? 'Clear filters' : 'Create a post'} onAction={() => { if (hasFilters) clearFilters(); else router.navigate('/(dashboard)/create') }} /> : null}
     ListEmptyComponentStyle={{ flexGrow: 1 }}
     ListFooterComponent={!searchPending && more && posts.length ? allPosts ? <TouchableOpacity accessibilityRole="button" disabled={loading} style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading ? <ActivityIndicator accessibilityLabel="Loading more posts" color={C.green} style={{ marginVertical: 18 }} /> : error ? <TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginVertical: 12 }]} onPress={() => load(page + 1)}><Text>Retry loading more</Text></TouchableOpacity> : null : null} /></KeyboardAvoidingView>
     <MapSheet visible={statusOpen} onClose={() => setStatusOpen(false)} title="Filters" keyboardAware footer={<TouchableOpacity style={ui.button} accessibilityRole="button" onPress={() => { try { const from = postDateBound(draftRange.startDate, draftRange.startTime); const before = postDateBound(draftRange.endDate, draftRange.endTime, true); if (from && before && from >= before) throw new Error('The start must be before the end.'); setType(draftType); setStatus(draftStatus); setDateRange({ ...draftRange, from, before }); setStatusOpen(false) } catch (e) { setDateError(e.message) } }}><Text style={ui.buttonText}>Apply filters</Text></TouchableOpacity>}>

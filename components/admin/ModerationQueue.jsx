@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import { FlatList, ScrollView, Text, TouchableOpacity, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, FlatList, ScrollView, Text, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
@@ -13,6 +13,9 @@ import { REPORT_CATEGORIES, reportCategoryLabel } from '../../lib/reportCategori
 import { errorMessage } from '../../lib/errors'
 import { useTabletLayout } from '../../lib/tabletLayout'
 import { supabase } from '../../lib/supabase'
+import { useUser } from '../../hooks/useUser'
+import { useNetworkState } from 'expo-network'
+import { clearListCache, getAdminRevision, getListCache, putListCache } from '../../lib/listCache'
 
 const PAGE_SIZE = 30
 
@@ -29,29 +32,60 @@ export default function ModerationQueue({ mode = 'full' }) {
   const compact = mode === 'tab'
   const router = useRouter(); const insets = useSafeAreaInsets(); const L = useTabletLayout({ maxWidth: 868 })
   const { isAdmin, loading: adminLoading, error: adminError, refresh: refreshAdmin } = useIsAdmin()
+  const { user } = useUser()
+  const network = useNetworkState(); const offline = network.isConnected === false || network.isInternetReachable === false
+  const [resumeCount, setResumeCount] = useState(0)
+  useEffect(() => { const sub = AppState.addEventListener('change', state => { if (state === 'active') setResumeCount(value => value + 1) }); return () => sub.remove() }, [])
   const [items, setItems] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(false)
   const [status, setStatus] = useState(''); const [source, setSource] = useState(''); const [category, setCategory] = useState('')
   const revision = useRef(0)
-  const load = useCallback(async (next = 0) => {
+  const cacheRevision = useRef(null); const rowsRef = useRef([])
+  const cacheKey = JSON.stringify(['admin-queue', status, source, category])
+  const load = useCallback(async (next = 0, currentRevision = null) => {
     if (!isAdmin) return
     const request = ++revision.current
     setLoading(true); setError('')
     try {
+      if (next && cacheRevision.current) { const current = await getAdminRevision(); if (request !== revision.current) return; if (current !== cacheRevision.current) { await load(0, current); return } }
+      if (!next && !currentRevision) { try { currentRevision = await getAdminRevision() } catch (_) { currentRevision = null } }
+      if (request !== revision.current) return
       const { data, error: err } = await supabase.rpc('admin_list_cases_by_category', {
         p_status: status || null, p_source: source || null, p_priority: null,
         p_offset: next * PAGE_SIZE, p_limit: PAGE_SIZE, p_category: category || null,
       })
       if (err) throw err
       if (request !== revision.current) return
-      setItems(previous => next ? [...previous, ...(data || [])] : (data || []))
+      if (next && cacheRevision.current) { const current = await getAdminRevision(); if (request !== revision.current) return; if (current !== cacheRevision.current) { await load(0, current); return } }
+      if (!next) cacheRevision.current = currentRevision
+      const rows = next ? [...rowsRef.current, ...(data || [])] : (data || [])
+      rowsRef.current = rows; setItems(rows)
+      if (cacheRevision.current) putListCache(user?.id, cacheKey, { rows, page: next, more: (data || []).length === PAGE_SIZE, revision: cacheRevision.current })
       setPage(next); setMore((data || []).length === PAGE_SIZE)
-    } catch (e) { if (request === revision.current) setError(errorMessage(e, 'Could not load the moderation queue. Please try again.')) }
+    } catch (e) { if (request === revision.current) { if (e?.message?.includes('Admin access required')) { clearListCache(user?.id); rowsRef.current = []; setItems([]) } setError(errorMessage(e, 'Could not load the moderation queue. Please try again.')) } }
     finally { if (request === revision.current) setLoading(false) }
-  }, [isAdmin, status, source, category])
+  }, [isAdmin, status, source, category, cacheKey, user?.id])
   useFocusEffect(useCallback(() => {
-    if (!adminLoading && isAdmin) load(0)
-    return () => { revision.current++ }
-  }, [adminLoading, isAdmin, load]))
+    let active = true
+    rowsRef.current = []; setItems([]); setMore(false)
+    if (!adminLoading && isAdmin) {
+      setLoading(true); setError('')
+      if (offline) { setLoading(false); setError('Connect to the internet to verify administrator access.') }
+      else (async () => {
+        try {
+          const current = await getAdminRevision()
+          if (!active) return
+          const cached = getListCache(user?.id, cacheKey)
+          if (cached?.revision === current) { rowsRef.current = cached.rows; cacheRevision.current = current; setItems(cached.rows); setPage(cached.page); setMore(cached.more); setLoading(false); return }
+          await load(0, current)
+        } catch (err) {
+          if (!active) return
+          if (err?.code === 'PGRST202') { await load(0); return }
+          clearListCache(user?.id); setLoading(false); setError('Could not verify administrator access. Please try again.')
+        }
+      })()
+    }
+    return () => { active = false; revision.current++ }
+  }, [adminLoading, isAdmin, load, cacheKey, user?.id, offline, resumeCount]))
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/(dashboard)/admin')
   const denied = !adminLoading && !isAdmin
 

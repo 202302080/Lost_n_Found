@@ -44,7 +44,7 @@ The post-features migration adds active/returned status, optional coordinates, a
 
 ## Requests and handovers
 
-Verified users can submit a private request for someone else's active post. The poster can accept or decline it. Either participant can cancel an open request; both must confirm a handover before the post becomes returned. Only one request can be accepted for a post at a time, and the poster can reopen a returned post. Claim details are visible only to the requester and poster. The app currently requires users to revisit Requests and handovers for updates; it does not send claim notifications. After the private-messages migration, post contact details are restricted to their owner.
+Verified users can submit a private request for someone else's active post. The poster can accept or decline it. Either participant can cancel an open request; both must confirm a handover before the post becomes returned. Only one request can be accepted for a post at a time, and the poster can reopen a returned post. Claim details are visible only to the requester and poster. The app records in-app notifications for request activity; phone alerts require the setup described below. After the private-messages migration, post contact details are restricted to their owner.
 
 State transitions are enforced by the database functions in the post-claims migration. Direct client updates to claim rows or post status are not granted. Apply the migration before deploying the client.
 
@@ -59,7 +59,7 @@ Apply `migrations/20261203000000_post_images.sql` to an existing project before 
 
 ## Private request conversations
 
-For an existing project, apply `migrations/20261204000000_private_claim_messages.sql` after the post images migration and before using the updated client. It restricts direct reads of post contact columns and adds participant-only request messages. Older app versions that query every post column will need updating. The client does not provide automatic message notifications; participants can refresh the conversation. Test with two verified accounts and a third unrelated account before release.
+For an existing project, apply `migrations/20261204000000_private_claim_messages.sql` after the post images migration and before using the updated client. It restricts direct reads of post contact columns and adds participant-only request messages. Older app versions that query every post column will need updating. The app records in-app notifications for new messages; phone alerts require the setup described below. Test with two verified accounts and a third unrelated account before release.
 
 
 ## Chat safety
@@ -71,14 +71,14 @@ A block prevents either participant from sending new messages or making new requ
 
 ## Notifications
 
-Apply `migrations/20261206000000_notifications.sql` after the request and message migrations. The database creates one private in-app notification for the other participant on a new request, status change, handover confirmation, or message. Historical events are not backfilled. Only the recipient can read or mark their notifications as read. The in-app badge refreshes when the app returns to the foreground and approximately every 30 seconds while active.
+Apply `migrations/20261206000000_notifications.sql` after the request and message migrations. The database creates one private in-app notification for the other participant on a new request, status change, handover confirmation, or message. Historical events are not backfilled. Only the recipient can read or mark their notifications as read. Apply `migrations/20261238000000_notifications_realtime.sql` to enable live inbox and badge updates. The app also refreshes the badge when it returns to the foreground and approximately every 30 seconds while active as a fallback.
 
-### Phone notification setup (deferred until a development or production build)
+### Phone notification setup
 
 1. Set up an Expo/EAS project and its project ID, configure an Android application ID and Firebase Cloud Messaging credentials, and configure Apple push credentials for iOS if applicable. Follow Expo's push-notification setup guide. Remote push is not supported in Expo Go on Android.
 2. Deploy `functions/send-notification` as a Supabase Edge Function with JWT verification disabled **only for this function**. Set a long, random `PUSH_WEBHOOK_SECRET` as a function secret; never place it in the app, repository, or public environment variables. The function uses the automatically supplied `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 3. In Supabase Database Webhooks, configure an **INSERT** webhook on `public.notifications` to call the deployed function. Add the `x-push-secret` header whose value matches the function secret. The function rejects calls without that secret. Keep the secret private and rotate it in both places if exposed.
-4. Install a development or production build, sign in, and enable Phone notifications in Settings. The app requests device permission and registers the Expo push token. Disabling notifications or logging out removes the device token.
+4. Install a development, preview, or production build, sign in, and enable Phone notifications in Profile > Preferences. The app requests device permission and registers the Expo push token. Disabling notifications or logging out removes the device token.
 
 Phone alerts intentionally contain no names, item details, or message contents; tapping an alert opens the protected in-app inbox. The function marks a webhook event as processing before sending to avoid duplicate sends. This initial version has no automatic retry for failed or interrupted delivery and does not process Expo push receipts; a failed push does not remove the in-app notification. Set up monitoring, a retry strategy, receipt processing, and a retention policy before relying on push delivery in production.
 # Account sessions

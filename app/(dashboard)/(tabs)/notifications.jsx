@@ -3,7 +3,7 @@ import { SectionList, Text, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { C, ui } from '../../../components/AppUI'
-import { PostListSkeleton } from '../../../components/MotionUI'
+import { NotificationListSkeleton } from '../../../components/MotionUI'
 import { useNotifications } from '../../../contexts/NotificationsContext'
 import { useToast } from '../../../components/Toast'
 import { errorMessage } from '../../../lib/errors'
@@ -36,7 +36,7 @@ function relativeTime(date, now) {
 }
 export default function Notifications() {
   const { contentStyle: tabletContent } = useTabletLayout({ maxWidth: 868 })
-  const router = useRouter(); const { user } = useUser(); const { refresh } = useNotifications(); const toast = useToast(); const { isAdmin } = useIsAdmin()
+  const router = useRouter(); const { user } = useUser(); const { refresh, notificationsVersion } = useNotifications(); const toast = useToast(); const { isAdmin } = useIsAdmin()
   const [items, setItems] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [page, setPage] = useState(0); const [more, setMore] = useState(false); const [busy, setBusy] = useState(false); const [adminFilter, setAdminFilter] = useState('all'); const requestId = useRef(0)
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer) }, [])
@@ -50,7 +50,7 @@ export default function Notifications() {
     } catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load notifications. Please try again.')) }
     finally { if (request === requestId.current) setLoading(false) }
   }, [user?.id, refresh])
-  useFocusEffect(useCallback(() => { load(); return () => { requestId.current++ } }, [load]))
+  useFocusEffect(useCallback(() => { load(); return () => { requestId.current++ } }, [load, notificationsVersion]))
   async function open(item) {
     if (!item.read_at) {
       const readAt = new Date().toISOString()
@@ -108,6 +108,6 @@ export default function Notifications() {
     renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={[ui.heading, { fontSize: 15, color: C.muted, marginTop: 12, marginBottom: 6 }]}>{section.title}</Text>}
     renderItem={({ item }) => { const [title, description] = notificationContent(item, user.id); return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${title}${item.read_at ? '' : ', unread'}. ${description}. ${new Date(item.created_at).toLocaleString()}`} onPress={() => open(item)} style={[ui.row, { paddingVertical: 14, paddingHorizontal: 10, gap: 12, borderRadius: item.read_at ? 0 : 10, borderBottomWidth: 1, borderBottomColor: item.read_at ? C.line : 'transparent', backgroundColor: item.read_at ? 'transparent' : '#eef3e6', marginBottom: item.read_at ? 0 : 4 }]}><Ionicons name={item.kind === 'message_received' ? 'chatbubble-outline' : item.kind === 'moderation_case_created' ? 'shield-checkmark-outline' : item.kind === 'content_hidden' ? 'eye-off-outline' : item.kind === 'content_restored' ? 'eye-outline' : item.kind === 'account_warned' ? 'alert-circle-outline' : item.kind === 'account_restricted' ? 'lock-closed-outline' : item.kind === 'account_restriction_lifted' ? 'lock-open-outline' : item.kind === 'report_reply' || item.kind === 'report_status_changed' ? 'flag-outline' : item.kind === 'bug_report_created' || item.kind === 'bug_report_updated' ? 'bug-outline' : 'notifications-outline'} size={20} color={item.read_at ? C.muted : C.green} /><View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: C.text, fontWeight: item.read_at ? '600' : '700', fontSize: 15 }}>{title}</Text><Text style={[ui.muted, { marginTop: 3, lineHeight: 19 }]}>{description}</Text><Text style={{ color: item.read_at ? C.muted : C.green, fontSize: 12, fontWeight: item.read_at ? '400' : '600', marginTop: 5 }}>{relativeTime(item.created_at, now)}</Text></View>{!item.read_at && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.green }} />}</TouchableOpacity> }}
     ListEmptyComponent={!loading && !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 32 }]}>{isAdmin && adminFilter !== 'all' ? `No ${adminFilter === 'moderation' ? 'moderation' : 'request'} alerts yet.` : 'No notifications yet.'}</Text> : null}
-    ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !items.length ? <PostListSkeleton variant="notification" grouped /> : null} />
+    ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !items.length ? <NotificationListSkeleton /> : null} />
   </View>
 }

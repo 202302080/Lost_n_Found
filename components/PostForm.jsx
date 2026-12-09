@@ -155,7 +155,7 @@ export default function PostForm({ initial = null, initialType = 'lost', showBac
     </KeyboardAwareScrollView>
     {(hasChanges || busy) && <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ borderTopWidth: 1, borderTopColor: '#e9e5df', backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}>
       <View style={{ width: '100%', maxWidth: L.tablet ? L.contentWidth : 620, alignSelf: 'center', gap: 8 }}>
-        {error?.includes('contact details in your profile') && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/contact-details')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: C.green, fontWeight: '700' }}>Add contact details</Text></TouchableOpacity>}
+        {error?.includes('contact details in your profile') && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: C.green, fontWeight: '700' }}>Add contact details</Text></TouchableOpacity>}
       {!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}
         <View style={{ flexDirection: stackChoices ? 'column-reverse' : 'row', gap: 8 }}>
           <TouchableOpacity disabled={busy} onPress={cancel} accessibilityRole="button" style={[ui.outline, { flex: stackChoices ? undefined : 1, flexDirection: 'row', gap: 8, opacity: busy ? 0.5 : 1 }]}><MaterialCommunityIcons name="close" size={20} color={C.green} /><Text style={{ color: C.green, fontWeight: '700' }}>Cancel</Text></TouchableOpacity>

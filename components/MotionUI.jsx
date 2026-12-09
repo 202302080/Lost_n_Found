@@ -76,6 +76,40 @@ export function StartupLoading() {
     <Text style={{ color: '#fff9f1', fontSize: 14, marginTop: 24 }}>Loading...</Text>
   </View>
 }
+export function FeedSkeleton({ count = 2 }) {
+  return <Skeleton>{Array.from({ length: count }, (_, index) => <View key={index} style={[ui.card, { padding: 0, overflow: 'hidden', marginBottom: 16 }]}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10 }}>
+      <View style={[block, { width: 40, height: 40, borderRadius: 20 }]} />
+      <View style={{ flex: 1 }}>{line('46%')}{line('28%', 7)}</View>
+      <View style={[block, { width: 58, height: 24, borderRadius: 12 }]} />
+    </View>
+    <View style={[block, { width: '100%', aspectRatio: 1.25, borderRadius: 0 }]} />
+    <View style={{ padding: 14 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><View style={{ flex: 1 }}>{line('60%')}</View><View style={[block, { width: 64, height: 24, borderRadius: 12 }]} /></View>
+      {line('90%', 12)}{line('70%', 8)}{line('48%', 14)}{line('25%', 16)}
+    </View>
+  </View>)}</Skeleton>
+}
+export function RequestListSkeleton({ count = 4, columns = 1, gap = 14, postSpecific = false, archived = false }) {
+  const columnCount = Math.max(1, Math.min(2, columns))
+  const rows = Math.ceil(count / columnCount)
+  return <Skeleton>{Array.from({ length: rows }, (_, row) => <View key={row} style={{ flexDirection: 'row', gap: columnCount > 1 ? gap : 0 }}>
+    {Array.from({ length: columnCount }, (_, column) => <View key={column} style={{ flex: 1, minWidth: 0 }}>{row * columnCount + column < count && <View style={columnCount > 1 ? [ui.card, { padding: 14 }] : { paddingVertical: 14, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: C.line }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: postSpecific ? 10 : 12 }}>
+        {!postSpecific && <View style={[block, { width: 21, height: 21, borderRadius: 6 }]} />}
+        <View style={{ flex: 1, minWidth: 0 }}>{line(postSpecific ? '72%' : '62%')}{!postSpecific && line('36%', 8)}{(postSpecific || !archived) && <View style={{ flexDirection: 'row', gap: 6, marginTop: 7 }}><View style={[block, { width: 68, height: 23, borderRadius: 12 }]} />{!postSpecific && <View style={[block, { width: 62, height: 23, borderRadius: 12 }]} />}</View>}</View>
+        <View style={[block, { width: 12, height: 19, borderRadius: 6 }]} />
+      </View>
+      {postSpecific && <>{line('86%', 8)}{line('60%', 7)}{line('35%', 8)}</>}
+    </View>}</View>)}
+  </View>)}</Skeleton>
+}
+export function NotificationListSkeleton({ count = 4 }) {
+  return <Skeleton><View style={{ marginTop: 12, marginBottom: 6 }}>{line('20%')}</View>{Array.from({ length: count }, (_, index) => <View key={index} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 10, gap: 12, borderBottomWidth: 1, borderBottomColor: C.line }}>
+    <View style={[block, { width: 20, height: 20, borderRadius: 6 }]} />
+    <View style={{ flex: 1, minWidth: 0 }}>{line('56%')}{line('85%', 8)}{line('28%', 8)}</View>
+  </View>)}</Skeleton>
+}
 export function PostListSkeleton({ count = 3, claims = false, variant = 'post', grouped = false, columns = 1 }) {
   const kind = claims ? 'request' : variant
   const columnCount = Math.max(1, Math.min(3, columns))

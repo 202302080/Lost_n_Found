@@ -6,6 +6,23 @@
 
 begin;
 
+drop function if exists public.get_admin_cache_revision();
+drop function if exists public.get_list_cache_revision();
+do $$ begin
+  if to_regclass('private.moderation_cases') is not null then execute 'drop trigger if exists cache_revision_cases on private.moderation_cases'; end if;
+  if to_regclass('private.admin_audit_log') is not null then execute 'drop trigger if exists cache_revision_audit on private.admin_audit_log'; end if;
+  if to_regclass('private.admin_users') is not null then execute 'drop trigger if exists cache_revision_admins on private.admin_users'; end if;
+  if to_regclass('public.post_reports') is not null then execute 'drop trigger if exists cache_revision_post_reports on public.post_reports'; end if;
+  if to_regclass('public.chat_reports') is not null then execute 'drop trigger if exists cache_revision_chat_reports on public.chat_reports'; end if;
+  if to_regclass('private.handover_appeals') is not null then execute 'drop trigger if exists cache_revision_appeals on private.handover_appeals'; end if;
+  if to_regclass('public.posts') is not null then execute 'drop trigger if exists cache_revision_posts on public.posts'; end if;
+  if to_regclass('public.post_claims') is not null then execute 'drop trigger if exists cache_revision_claims on public.post_claims'; end if;
+  if to_regclass('public.profiles') is not null then execute 'drop trigger if exists cache_revision_profiles on public.profiles'; end if;
+  if to_regclass('private.account_restrictions') is not null then execute 'drop trigger if exists cache_revision_restrictions on private.account_restrictions'; end if;
+end $$;
+drop function if exists private.bump_list_cache_revision();
+drop table if exists private.list_cache_revision;
+
 -- Remove the Auth trigger before removing the profile table it writes to.
 drop trigger if exists on_auth_user_created on auth.users;
 

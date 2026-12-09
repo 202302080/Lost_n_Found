@@ -1,20 +1,21 @@
 {
   "expo": {
     "scheme": "lostnfound",
-    "name": "LostnFound",
+    "name": "Found It",
     "slug": "LostnFound",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/img/app-icon-mascots.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true
     },
     "android": {
+      "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/img/app-icon-adaptive.png",
+        "backgroundColor": "#053416"
       },
       "permissions": [
         "android.permission.CAMERA",
@@ -23,7 +24,7 @@
       "package": "com.karlix.LostnFound"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/img/app-favicon.png"
     },
     "plugins": [
       "expo-notifications",
@@ -33,15 +34,15 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow LostnFound to scan a handover QR code.",
+          "cameraPermission": "Allow Found It to scan a handover QR code.",
           "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow LostnFound to use your camera to take profile and post photos.",
-          "photosPermission": "Allow LostnFound to choose profile and post photos."
+          "cameraPermission": "Allow Found It to use your camera to take profile and post photos.",
+          "photosPermission": "Allow Found It to choose profile and post photos."
         }
       ],
       [
@@ -52,7 +53,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#185421"
         }
-      ]
+      ],
+      "expo-image"
     ],
     "extra": {
       "router": {
