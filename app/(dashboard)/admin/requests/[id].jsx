@@ -107,11 +107,10 @@ export default function AdminRequest() {
         </DetailSection>}
 
         <DetailSection title="Initial response">
-          <Text style={[ui.muted, { fontSize: 12, lineHeight: 18, marginBottom: 10 }]}>Only the opening response is available here. Conversation messages stay private.</Text>
+          <Text style={[ui.muted, { fontSize: 12, lineHeight: 18, marginBottom: 10 }]}>Private request text is hidden from administrators. Only a reported message can be reviewed from its case.</Text>
           {hidden ? <View style={{ padding: 12, borderRadius: 10, backgroundColor: '#fdf3f1', borderWidth: 1, borderColor: '#e7c4bf' }}>
             <View style={[ui.row, { gap: 8, alignItems: 'flex-start' }]}><Ionicons name="eye-off-outline" size={19} color="#a63429" /><View style={{ flex: 1 }}><Text style={{ color: C.text, fontWeight: '700' }}>Hidden from participants</Text><Text style={[ui.muted, { lineHeight: 20, marginTop: 4 }]}>{claim.details_hidden_reason || 'No reason was recorded.'}</Text></View></View>
-          </View> : <Text selectable style={{ color: C.text, lineHeight: 22 }}>{claim.details}</Text>}
-          {hidden && <View style={{ marginTop: 12 }}><Text style={[ui.muted, { fontSize: 12, fontWeight: '700' }]}>ORIGINAL RESPONSE (ADMIN ONLY)</Text><Text selectable style={{ color: C.text, lineHeight: 22, marginTop: 6 }}>{claim.hidden_original_details || 'The original response is not available in the evidence log.'}</Text></View>}
+          </View> : <Text style={[ui.muted, { lineHeight: 20 }]}>Visible to the request participants.</Text>}
         </DetailSection>
 
         <DetailSection title="Participants">

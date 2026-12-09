@@ -33,6 +33,12 @@ async function main() {
     )
     await admin(db)
     await db.query('insert into private.admin_users(user_id) values ($1)', [ids.admin])
+    await db.query(
+      `insert into private.profile_contact(user_id,contact,messenger)
+       values ($1,'09170000001','Poster Messenger'),
+              ($2,'09170000002','Requester Messenger')`,
+      [ids.poster, ids.requester],
+    )
 
     // Only a seeded account with a verified CVSU email is an administrator.
     await actor(db, ids.admin)
@@ -68,16 +74,27 @@ async function main() {
     assert.equal(detail.case.id, caseId)
     assert.equal(detail.source.kind, 'chat_report')
     assert.equal(detail.source.content_kind, 'initial_response')
-    assert.match(detail.source.content_snapshot, /distinctive black wallet/)
+    assert.equal(detail.source.content_snapshot, null, 'private opening response text must not be exposed to admins')
     assert.equal(detail.comments.length, 0)
     assert.equal(detail.claim.id, claim)
 
     const contact = (await db.query('select * from public.admin_get_case_contact($1)', [caseId])).rows[0]
-    assert.equal(contact.reporter_email, 'poster@cvsu.edu.ph')
-    assert.equal(contact.reported_email, 'requester@cvsu.edu.ph')
+    assert.equal(contact.reporter_contact, '09170000001')
+    assert.equal(contact.reporter_messenger, 'Poster Messenger')
+    assert.equal(contact.reported_contact, '09170000002')
+    assert.equal(contact.reported_messenger, 'Requester Messenger')
     await admin(db)
     assert.equal(await scalar(db, 'select count(*)::int from private.admin_audit_log where case_id=$1 and action=$2', [caseId, 'case_contact_viewed']), 1)
     await actor(db, ids.admin)
+
+    // Without a saved profile contact, fall back to the contact supplied with the request.
+    await admin(db)
+    await db.query('delete from private.profile_contact where user_id=$1', [ids.requester])
+    await actor(db, ids.admin)
+    const fallbackContact = (await db.query('select * from public.admin_get_case_contact($1)', [caseId])).rows[0]
+    assert.equal(fallbackContact.reporter_contact, '09170000001')
+    assert.equal(fallbackContact.reported_contact, '09222222222')
+    assert.equal(fallbackContact.reported_messenger, 'Requester account')
 
     await db.query('select public.admin_add_note($1,$2)', [caseId, 'Internal note for the next administrator.'])
     await db.query('select public.admin_reply_reporter($1,$2)', [caseId, 'Thank you. We are reviewing this report.'])
@@ -144,6 +161,19 @@ async function main() {
     assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2', [ids.poster, 'content_restored']), 1, 'the post owner must be notified when a post is restored')
     await actor(db, ids.outsider)
     assert.equal((await db.query('select id from public.posts where id=$1', [post])).rows.length, 1)
+
+    // A reported private message is visible to admins in its case, but other
+    // chat remains private because admins have no conversation read path.
+    await actor(db, ids.poster)
+    const messageId = await scalar(db, `select public.send_claim_message($1,$2)`, [claim, 'This is the specific message being reported.'])
+    await actor(db, ids.requester)
+    await db.query(`select public.report_claim_content_categorized($1,$2,'This message is abusive.','harassment')`, [claim, messageId])
+    await actor(db, ids.admin)
+    const messageCase = (await db.query("select * from public.admin_list_cases(null,'chat_report')")).rows.find(row => row.content_kind === 'message')
+    assert.ok(messageCase, 'expected a reported-message case')
+    const messageDetail = await scalar(db, 'select public.admin_get_case($1)', [messageCase.id])
+    assert.equal(messageDetail.source.content_kind, 'message')
+    assert.equal(messageDetail.source.content_snapshot, 'This is the specific message being reported.')
 
     // A hidden initial response notifies its requester and links to the request.
     await actor(db, ids.admin)

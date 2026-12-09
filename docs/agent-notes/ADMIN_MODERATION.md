@@ -80,7 +80,7 @@ The screen selects 7/30/90 days, renders simple `react-native-svg` line charts a
 
 `/admin/users` searches accounts by name or email and filters by administrators, restricted, suspended, and unverified. Results are paged 25 at a time and show verification, role, and restriction badges. Search and filter changes reload from the first page; the total always comes from the filtered result set.
 
-`/admin/users/[id]` shows the profile, account email, CVSU verification, counts, administrator grant details, restriction history, recent posts and reports, active sessions, and account-related audit entries. Administrators can grant or revoke the role, restrict the account, and lift an active restriction. Grants and revocations use a confirmation dialog; restrictions and lifts reuse the reason sheet. Limited restrictions can include an optional end date and time.
+`/admin/users/[id]` shows the profile, account email, CVSU verification, counts, administrator grant details, restriction history, recent posts and reports, active sessions, and account-related audit entries. Administrators can grant or revoke the role, restrict the account, and lift an active restriction. Grants and revocations use a confirmation dialog; restrictions and lifts reuse the reason sheet. Limited restrictions can include an optional end date and time. Restrictions, recent posts/reports, and audit history are truncated to a short list (3 entries, 5 for audit) with a "Show all" toggle so long histories stay manageable.
 
 Role changes are enforced in the database:
 
@@ -94,7 +94,9 @@ Hidden posts in the recent-posts list are not linked, because hidden content is 
 
 Cases are stored in `private.moderation_cases`. The queue can filter by status and source. A case can be moved through `submitted`, `in_review` and `resolved`, given a priority, and resolved with an outcome. Updates use a version check: a stale screen receives `CASE_CONFLICT` and must reload instead of overwriting another administrator's work.
 
-The case screen supports internal notes, reporter-visible replies, viewing contact details, hiding and restoring reported content, restricting the reported account, related cases, and a compact audit view. Reporter-visible replies appear in Profile → My reports and create an in-app notification. Internal notes and the audit log are never exposed to reporters.
+The case screen supports internal notes, reporter-visible replies, viewing contact details, hiding and restoring reported content, restricting the reported account, related cases, and a compact audit view. Reporter-visible replies appear in Profile → My reports and create an in-app notification. Internal notes and the audit log are never exposed to reporters. Private chat stays private: a chat case shows only the specific reported message snapshot; reports of an opening response show report metadata but no response text. Administrators have no read path to other conversation messages.
+
+The Restrictions section shows active restrictions plus the three most recent past ones, with a “Show all … past restrictions” toggle when more exist. Contact details load automatically (no reveal button) and show the saved profile contact number and Messenger for the reporter and the reported account, falling back to the contact supplied with the post or request when a profile contact is missing. Each case load writes `case_contact_viewed` to the audit log.
 
 Reported content hiding works as follows:
 
@@ -122,9 +124,9 @@ Warnings create a generic `account_warned` notification but do not change the re
 
 `/admin/items/[id]` groups the item content, photos, related reports and cases, request summaries, owner/contact details and recent audit into compact sections. Long descriptions collapse after four lines, long request lists show the first four, and the full audit stays behind its own link. Contact details are not part of the normal payload; “Show contact details” calls a separate RPC that writes `item_contact_viewed` to the audit log. Administrators hide or restore the item from a safe-area-aware fixed footer, with a reason. Hidden items stay visible to their owner and existing request participants.
 
-`/admin/requests` searches requests by item or participant name/email and filters by status, hidden opening response, reported state and creation window. `/admin/requests/[id]` shows a compact summary, related cases, the opening response (with an admin-only evidence view when hidden), tappable participant rows, condensed handover state and recent audit. The hide/restore response action sits in the same fixed footer pattern as the item screen.
+`/admin/requests` searches requests by item or participant name/email and filters by status, hidden opening response, reported state and creation window. `/admin/requests/[id]` shows a compact summary, related cases, the opening response hide/restore state, tappable participant rows, condensed handover state and recent audit. The hide/restore response action sits in the same fixed footer pattern as the item screen.
 
-Request detail deliberately does not expose claim message bodies. Administrators see only the count and last activity; report-specific message content remains available through the linked moderation case. The opening response is the only request text shown. When it is hidden, administrators can review the original from the evidence log while participants see the administrator placeholder.
+Request detail never exposes private request text. Administrators see only the message count and last activity; the reported message, when a case exists for it, remains available through the linked moderation case. The opening response text and hidden-original evidence are never returned to admin clients. Hiding and restoring still work from the case or request screen: the original is kept in `private.moderation_evidence`, but administrators cannot read it.
 
 Standalone item and opening-response hide actions copy a snapshot to `private.moderation_evidence` with `case_id = null`, write the audit entry and rely on the existing notification triggers. Restore matches the protected content rather than only the original case, so the report case screen and the item/request screens can each restore content hidden by the other. Both actions keep the administrator reason internal.
 

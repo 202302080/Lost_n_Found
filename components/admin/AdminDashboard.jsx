@@ -334,7 +334,7 @@ export default function AdminDashboard({ mode = "full" }) {
 		{
 			icon: "swap-horizontal-outline",
 			title: "Requests",
-			subtitle: "Review requests and initial responses.",
+			subtitle: "Review requests and hidden response status.",
 			onPress: () => router.push("/(dashboard)/admin/requests"),
 		},
 		{

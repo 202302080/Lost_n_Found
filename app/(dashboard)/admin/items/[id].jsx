@@ -146,7 +146,7 @@ export default function AdminItem() {
         </DetailSection>}
 
         <DetailSection title="Requests">
-          <Text style={[ui.muted, { lineHeight: 20 }]}>{requests.length === 0 ? 'No requests for this item yet.' : `${requests.length} request${requests.length === 1 ? '' : 's'}. Initial responses are visible; conversation messages are not.`}</Text>
+          <Text style={[ui.muted, { lineHeight: 20 }]}>{requests.length === 0 ? 'No requests for this item yet.' : `${requests.length} request${requests.length === 1 ? '' : 's'}. Private request text stays hidden; only a reported message is visible in its case.`}</Text>
           {visibleRequests.map(item => <TouchableOpacity key={item.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/(dashboard)/admin/requests/[id]', params: { id: item.id } })} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
             <View style={[ui.row, { gap: 6, flexWrap: 'wrap', marginBottom: 6 }]}><ClaimStatusBadge status={item.status} /><HiddenResponseBadge hidden={!!item.details_hidden_at} /><ReportCountBadge count={item.report_count} /></View>
             <Text style={{ color: C.text, fontWeight: '700' }} numberOfLines={1}>{item.requester_name}</Text>

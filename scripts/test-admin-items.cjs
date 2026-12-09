@@ -208,15 +208,17 @@ async function main() {
     await rejects(db.query('select * from public.admin_list_claims(null,\'unknown\',null,null,null,0,25)'), /Invalid status/)
     await rejects(db.query('select * from public.admin_list_claims(null,null,null,null,null,0,101)'), /Invalid limit/)
 
-    // Request detail shows the initial response, metadata and participants, not message bodies.
+    // Request detail shows metadata and participants, never private request text.
     detail = await scalar(db, 'select public.admin_get_claim($1)', [claimA])
-    assert.equal(detail.claim.details, 'I lost this black wallet near the library.')
+    assert.equal(detail.claim.details, null)
+    assert.equal(detail.claim.hidden_original_details, undefined)
     assert.equal(detail.post.item, 'Black Wallet')
     assert.equal(detail.poster.first_name, 'Poster')
     assert.equal(detail.requester.first_name, 'Rina')
     assert.equal(detail.claim.message_count, 2)
     assert.ok(detail.claim.last_message_at)
     assert.equal(detail.handover.has_code, false)
+    assert.ok(!JSON.stringify(detail).includes('I lost this black wallet'))
     assert.ok(!JSON.stringify(detail).includes('Private conversation secret'))
     assert.ok(!JSON.stringify(detail).includes('Another private message body'))
     assert.ok(detail.cases.some(item => item.id === chatCase))
@@ -231,7 +233,8 @@ async function main() {
     const hiddenClaims = (await db.query('select * from public.admin_list_claims(null,null,true,null,null,0,25)')).rows
     assert.equal(hiddenClaims.length, 1); assert.equal(hiddenClaims[0].id, claimA)
     detail = await scalar(db, 'select public.admin_get_claim($1)', [claimA])
-    assert.equal(detail.claim.hidden_original_details, 'I lost this black wallet near the library.')
+    assert.equal(detail.claim.hidden_original_details, undefined)
+    assert.ok(!JSON.stringify(detail).includes('I lost this black wallet'))
     await rejects(db.query('select public.admin_hide_claim_response($1,$2)', [claimA, 'Hide it again.']), /already hidden/)
 
     await db.query('select public.admin_restore_claim_response($1,$2)', [claimA, 'The report was mistaken.'])

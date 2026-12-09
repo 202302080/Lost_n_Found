@@ -37,6 +37,10 @@ function ChoiceRow({ label, value, onChange, options }) {
   </View></View>
 }
 
+function ExpandToggle({ expanded, count, noun, onPress }) {
+  return <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }} onPress={onPress} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', marginTop: 6 }}><Text style={{ color: C.green, fontWeight: '700' }}>{expanded ? 'Show fewer' : `Show all ${count} ${noun}`}</Text></TouchableOpacity>
+}
+
 const SHEETS = {
   restrict: { title: 'Restrict account', label: 'Reason for restriction', placeholder: 'Explain the restriction for the internal audit log.', submitLabel: 'Apply restriction' },
   revoke_session: { title: 'Sign out sessions', label: 'Reason for signing out', placeholder: 'Explain why the session must be signed out.', submitLabel: 'Sign out sessions' },
@@ -51,6 +55,7 @@ export default function AdminUser() {
   const [avatar, setAvatar] = useState(null)
   const [confirm, setConfirm] = useState(''); const [actionBusy, setActionBusy] = useState(false)
   const [sessionTarget, setSessionTarget] = useState(null); const [sheet, setSheet] = useState(''); const [sheetError, setSheetError] = useState(''); const [restrictionKind, setRestrictionKind] = useState('warning'); const [restrictionEnd, setRestrictionEnd] = useState({ date: '', time: '' }); const [liftTarget, setLiftTarget] = useState(null)
+  const [expanded, setExpanded] = useState({ restrictions: false, posts: false, reports: false, audit: false })
 
   const load = useCallback(async () => {
     if (!isAdmin || !id) return
@@ -105,6 +110,14 @@ export default function AdminUser() {
   const admin = payload?.admin
   const restrictions = payload?.restrictions || []
   const activeRestrictions = restrictions.filter(item => !item.revoked_at && (!item.ends_at || new Date(item.ends_at) > new Date()))
+  const toggle = key => setExpanded(value => ({ ...value, [key]: !value[key] }))
+  const visibleRestrictions = expanded.restrictions ? restrictions : restrictions.slice(0, 3)
+  const recentPosts = payload?.recent_posts || []
+  const visiblePosts = expanded.posts ? recentPosts : recentPosts.slice(0, 3)
+  const recentReports = payload?.recent_reports || []
+  const visibleReports = expanded.reports ? recentReports : recentReports.slice(0, 3)
+  const audit = payload?.audit || []
+  const visibleAudit = expanded.audit ? audit : audit.slice(0, 5)
 
   return <KeyboardAvoidingView style={ui.page} behavior="padding" automaticOffset>
     <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" bottomOffset={16} contentContainerStyle={[ui.content, { paddingTop: 0, paddingBottom: 32, flexGrow: 1 }]}>
@@ -151,7 +164,7 @@ export default function AdminUser() {
 
           <Section title="Restrictions" subtitle={`Current level: ${restrictionLevelLabel[payload.restriction_level] || 'No restriction'}.`}>
             {activeRestrictions.length === 0 && <Text style={[ui.muted, { lineHeight: 20 }]}>No active restrictions.</Text>}
-            {restrictions.map(item => {
+            {visibleRestrictions.map(item => {
               const active = !item.revoked_at && (!item.ends_at || new Date(item.ends_at) > new Date())
               return <View key={item.id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
                 <View style={[ui.row, { justifyContent: 'space-between', gap: 8 }]}><Text style={{ color: C.text, fontWeight: '700' }}>{restrictionKindLabel[item.kind] || item.kind}</Text><Text style={[ui.muted, { fontSize: 12 }]}>{item.revoked_at ? 'Lifted' : active ? 'Active' : 'Expired'}</Text></View>
@@ -160,23 +173,26 @@ export default function AdminUser() {
                 {active && <TouchableOpacity accessibilityRole="button" onPress={() => { setLiftTarget(item); setSheetError(''); setSheet('lift') }} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Lift restriction</Text></TouchableOpacity>}
               </View>
             })}
+            {restrictions.length > 3 && <ExpandToggle expanded={expanded.restrictions} count={restrictions.length} noun="restrictions" onPress={() => toggle('restrictions')} />}
             {profile?.id === user?.id
               ? <Text style={[ui.muted, { lineHeight: 20, marginTop: 10 }]}>You cannot restrict your own account.</Text>
               : <TouchableOpacity accessibilityRole="button" onPress={() => { setSheetError(''); setRestrictionKind('warning'); setRestrictionEnd({ date: '', time: '' }); setSheet('restrict') }} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Restrict account</Text></TouchableOpacity>}
           </Section>
 
-          {(payload.recent_posts || []).length > 0 && <Section title="Recent posts">
-            {payload.recent_posts.map(item => <TouchableOpacity key={item.id} accessibilityRole={item.hidden_at ? undefined : 'button'} accessibilityState={{ disabled: !!item.hidden_at }} disabled={!!item.hidden_at} onPress={() => { if (!item.hidden_at) router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } }) }} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
+          {recentPosts.length > 0 && <Section title="Recent posts">
+            {visiblePosts.map(item => <TouchableOpacity key={item.id} accessibilityRole={item.hidden_at ? undefined : 'button'} accessibilityState={{ disabled: !!item.hidden_at }} disabled={!!item.hidden_at} onPress={() => { if (!item.hidden_at) router.push({ pathname: '/(dashboard)/post/[id]', params: { id: item.id } }) }} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
               <View style={[ui.row, { justifyContent: 'space-between', gap: 8 }]}><Text style={{ color: C.text, fontWeight: '600', flex: 1 }} numberOfLines={1}>{item.item}</Text><Text style={{ color: item.hidden_at ? '#a63429' : C.green, fontSize: 12, fontWeight: '700' }}>{item.hidden_at ? 'Hidden' : item.status}</Text></View>
               <Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>{item.type === 'lost' ? 'Lost' : 'Found'} · {new Date(item.created_at).toLocaleDateString()}{item.hidden_at ? ' · Hidden from normal views' : ''}</Text>
             </TouchableOpacity>)}
+            {recentPosts.length > 3 && <ExpandToggle expanded={expanded.posts} count={recentPosts.length} noun="posts" onPress={() => toggle('posts')} />}
           </Section>}
 
-          {(payload.recent_reports || []).length > 0 && <Section title="Recent reports" subtitle="Reports submitted by or about this account.">
-            {payload.recent_reports.map(item => <TouchableOpacity key={item.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/(dashboard)/admin/case/[id]', params: { id: item.id } })} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
+          {recentReports.length > 0 && <Section title="Recent reports" subtitle="Reports submitted by or about this account.">
+            {visibleReports.map(item => <TouchableOpacity key={item.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/(dashboard)/admin/case/[id]', params: { id: item.id } })} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
               <View style={[ui.row, { justifyContent: 'space-between', gap: 8 }]}><Text style={{ color: C.text, fontWeight: '600', flex: 1 }} numberOfLines={1}>{item.subject || caseSourceLabel[item.source_kind] || 'Moderation case'}</Text><Text style={{ color: C.green, fontSize: 12, fontWeight: '700' }}>{caseStatusLabel[item.status] || item.status}</Text></View>
               <Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>{item.role === 'reported' ? 'Reported account' : 'Reporter'} · {new Date(item.created_at).toLocaleDateString()}</Text>
             </TouchableOpacity>)}
+            {recentReports.length > 3 && <ExpandToggle expanded={expanded.reports} count={recentReports.length} noun="reports" onPress={() => toggle('reports')} />}
           </Section>}
 
           {(payload.sessions || []).length > 0 && <Section title="Recent sessions" subtitle="Sessions may retain access until their access tokens expire.">
@@ -189,11 +205,12 @@ export default function AdminUser() {
           </Section>}
 
           <Section title="Audit history" subtitle="Administrator actions on this account and its cases.">
-            {(payload.audit || []).length === 0 && <Text style={ui.muted}>No administrative actions yet.</Text>}
-            {(payload.audit || []).map((entry, index) => <View key={`${entry.created_at}-${index}`} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 9, marginTop: 9 }}>
+            {audit.length === 0 && <Text style={ui.muted}>No administrative actions yet.</Text>}
+            {visibleAudit.map((entry, index) => <View key={`${entry.created_at}-${index}`} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 9, marginTop: 9 }}>
               <Text style={{ color: C.text, fontWeight: '600' }}>{auditActionLabel[entry.action] || entry.action}</Text>
               <Text style={[ui.muted, { fontSize: 12, marginTop: 3 }]}>{entry.actor_name} · {new Date(entry.created_at).toLocaleString()}</Text>
             </View>)}
+            {audit.length > 5 && <ExpandToggle expanded={expanded.audit} count={audit.length} noun="audit entries" onPress={() => toggle('audit')} />}
             <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(dashboard)/admin/audit', params: { entity_type: 'profile', entity_id: profile?.id || id } })} style={[ui.outline, { marginTop: 12 }]}><Text style={{ color: C.green, fontWeight: '700' }}>View all account actions</Text></TouchableOpacity>
           </Section>
         </> : null}

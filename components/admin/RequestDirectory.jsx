@@ -83,7 +83,7 @@ export default function RequestDirectory() {
     contentContainerStyle={[ui.content, { paddingBottom: Math.max(insets.bottom, 24), flexGrow: 1 }, L.contentStyle]}
     ListHeaderComponent={<>
       <PageHeader title="Requests" onBack={goBack} />
-      <Text style={[ui.muted, { lineHeight: 21, marginBottom: 14 }]}>Search requests across every item, inspect participants and handover state, and moderate hidden initial responses. Conversation messages stay private.</Text>
+      <Text style={[ui.muted, { lineHeight: 21, marginBottom: 14 }]}>Search requests across every item, inspect participants and handover state, and moderate hidden opening responses. Private request text stays hidden; only a reported message is visible in its case.</Text>
       <View style={[ui.card, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 4, marginBottom: 10 }]}>
         <Ionicons name="search-outline" size={20} color={C.muted} />
         <TextInput value={search} onChangeText={setSearch} placeholder="Search item or participant" placeholderTextColor={C.muted} autoCapitalize="none" autoCorrect={false} accessibilityLabel="Search requests" style={{ flex: 1, minHeight: 44, color: C.text, fontSize: 15 }} />
