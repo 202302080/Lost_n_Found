@@ -5065,7 +5065,8 @@ begin
   if p_kind = 'warning' then
     insert into public.notifications (recipient_id, kind) values (p_user_id, 'account_warned');
 
-    -- Auto-suspend for 3 days on every 3rd warning within the last 90 days.
+    -- Progressive auto-suspension based on warnings within the last 90 days:
+    -- 1st: nothing, 2nd: 30m, 3rd: 1d, 4th-9th: 3d, 10th+: permanent (until lifted by admin).
     select count(*) into warning_count
     from private.account_restrictions
     where user_id = p_user_id
@@ -5073,13 +5074,26 @@ begin
       and revoked_at is null
       and created_at >= now() - interval '90 days';
 
-    if warning_count >= 3 and (warning_count % 3) = 0 then
-      ban_ends_at := now() + interval '3 days';
+    if warning_count >= 2 then
+      if warning_count = 2 then
+        ban_ends_at := now() + interval '30 minutes';
+        reason_text := 'Automatic 30-minute suspension after reaching 2 warnings.';
+      elsif warning_count = 3 then
+        ban_ends_at := now() + interval '1 day';
+        reason_text := 'Automatic 1-day suspension after reaching 3 warnings.';
+      elsif warning_count between 4 and 9 then
+        ban_ends_at := now() + interval '3 days';
+        reason_text := 'Automatic 3-day suspension after reaching ' || warning_count || ' warnings.';
+      else
+        ban_ends_at := null;
+        reason_text := 'Automatic permanent suspension after reaching ' || warning_count || ' warnings. Contact an admin to lift.';
+      end if;
+
       insert into private.account_restrictions (user_id, kind, reason, ends_at, created_by)
       values (
         p_user_id,
         'suspended',
-        'Automatic 3-day suspension after reaching ' || warning_count || ' warnings.',
+        reason_text,
         ban_ends_at,
         (select auth.uid())
       ) returning id into ban_id;
@@ -5093,7 +5107,7 @@ begin
         jsonb_build_object(
           'restriction_id', ban_id,
           'kind', 'suspended',
-          'reason', 'Automatic 3-day suspension after reaching ' || warning_count || ' warnings.',
+          'reason', reason_text,
           'ends_at', ban_ends_at,
           'auto_escalated', true,
           'warning_count', warning_count
