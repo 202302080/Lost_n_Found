@@ -110,6 +110,12 @@ export function NotificationListSkeleton({ count = 4 }) {
     <View style={{ flex: 1, minWidth: 0 }}>{line('56%')}{line('85%', 8)}{line('28%', 8)}</View>
   </View>)}</Skeleton>
 }
+export function ConversationListSkeleton({ count = 5 }) {
+  return <Skeleton>{Array.from({ length: count }, (_, index) => <View key={index} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 4, gap: 12, borderBottomWidth: 1, borderBottomColor: C.line }}>
+    <View style={[block, { width: 48, height: 48, borderRadius: 24 }]} />
+    <View style={{ flex: 1, minWidth: 0 }}>{line('48%')}{line('36%', 8)}{line('80%', 8)}</View>
+  </View>)}</Skeleton>
+}
 export function PostListSkeleton({ count = 3, claims = false, variant = 'post', grouped = false, columns = 1 }) {
   const kind = claims ? 'request' : variant
   const columnCount = Math.max(1, Math.min(3, columns))

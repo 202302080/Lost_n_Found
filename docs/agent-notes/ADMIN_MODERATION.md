@@ -38,15 +38,16 @@ The account must sign in again or reopen the app after a role change for the pro
 
 ## Main navigation
 
-Administrators use the same five tab routes as members, but the tab bar and each screen change by role. The role comes from the shared `AdminStatusProvider`, so `get_my_admin_status()` runs once per dashboard session instead of once per screen; the dashboard layout waits for the first result so administrators do not see the member tabs flash. Only the role-aware labels and content change, so notification deep links and existing routes keep working.
+Members and administrators both have five tabs, but the tab bar and each screen change by role. Members create posts from a floating plus button at the bottom right, just above the tab bar, which opens `/create-post`; administrators use the raised Actions tab instead and reach their own conversations from Actions → My messages. The role comes from the shared `AdminStatusProvider`, so `get_my_admin_status()` runs once per dashboard session instead of once per screen; the dashboard layout waits for the first result so administrators do not see the member tabs flash. Only the role-aware labels and content change, so notification deep links and existing routes keep working.
 
 | Position | Member | Administrator |
 |---|---|---|
 | 1 | Home (feed) | **Overview** (dashboard) |
 | 2 | Requests (claims) | **Moderation** (case queue) |
-| 3 | Create (raised plus) | **Actions** (raised bolt) |
-| 4 | Notifications | **Alerts** |
+| 3 | Messages (conversations) | **Actions** (raised bolt) |
+| 4 | Alerts (notifications) | **Alerts** |
 | 5 | Profile | **Admin** (profile) |
+| Floating | Create post (plus, bottom right) | — |
 
 The Actions tab is an administrator-only hub for the dashboard, moderation queue, item and request directories, Users directory, audit log, member tools (`/create-post`, `/all-posts`, `/my-posts`, `/my-requests`, `/my-reports`) and the remaining later-phase modules. Members never see the Actions tab and are redirected to Home if they open the route directly. Alerts keep the normal inbox and deep links, with All/Moderation/Requests filters. The Admin tab keeps the member account, security, preference, help and logout sections below the administrator-first entries. `AdminDashboard` and `ModerationQueue` are shared components with `full` and `tab` modes, so `/admin`, `/admin/moderation` and `/admin/case/[id]` remain valid deep-link targets.
 

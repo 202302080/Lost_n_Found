@@ -87,6 +87,8 @@ Apply `migrations/20261207000000_account_sessions.sql` to enable the Active sess
 
 ## Message limits and live updates
 
+Apply `migrations/20261239000000_conversation_list.sql` after the notifications-realtime migration before releasing the Messages tab. It adds the read-only `list_my_conversations` RPC (caller permissions, no new tables) and a partial index for unread message notifications.
+
 Apply `migrations/20261208000000_message_rate_realtime.sql` after the earlier migrations. See [MESSAGE_RATE_LIMITS.md](../docs/agent-notes/MESSAGE_RATE_LIMITS.md) for limits, Realtime setup, and verification.
 
 ## Cancelled request reopening

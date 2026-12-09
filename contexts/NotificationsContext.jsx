@@ -8,15 +8,17 @@ import { enablePush, getPushState, listenForPushResponses, unregisterPushDevice 
 const Context = createContext(null)
 export function useNotifications() { return useContext(Context) }
 export function NotificationsProvider({ children }) {
-  const { user } = useUser(); const router = useRouter(); const [unread, setUnread] = useState(null); const [pushState, setPushState] = useState('checking'); const [pushBusy, setPushBusy] = useState(false)
+  const { user } = useUser(); const router = useRouter(); const [unread, setUnread] = useState(null); const [unreadMessages, setUnreadMessages] = useState(0); const [pushState, setPushState] = useState('checking'); const [pushBusy, setPushBusy] = useState(false)
   const [notificationsVersion, setNotificationsVersion] = useState(0)
   const revision = useRef(0)
   const lastUnread = useRef(null)
   const refresh = useCallback(async () => {
     if (!user?.id) return
     const current = ++revision.current
-    const { count, error } = await supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('recipient_id', user.id).is('read_at', null)
+    const unreadQuery = () => supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('recipient_id', user.id).is('read_at', null)
+    const [{ count, error }, messageResult] = await Promise.all([unreadQuery(), unreadQuery().eq('kind', 'message_received')])
     if (current === revision.current) {
+      if (!messageResult.error) setUnreadMessages(messageResult.count || 0)
       const next = error ? null : count || 0
       if (next !== null && lastUnread.current !== null && next !== lastUnread.current) setNotificationsVersion(value => value + 1)
       lastUnread.current = next
@@ -48,5 +50,5 @@ export function NotificationsProvider({ children }) {
   }, [user?.id, refresh, router])
   async function enablePhoneNotifications() { setPushBusy(true); try { const value = await enablePush(); setPushState(value) } finally { setPushBusy(false) } }
   async function disablePhoneNotifications() { setPushBusy(true); try { await unregisterPushDevice(); setPushState('disabled') } finally { setPushBusy(false) } }
-  return <Context.Provider value={{ unread, refresh, notificationsVersion, pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications }}>{children}</Context.Provider>
+  return <Context.Provider value={{ unread, unreadMessages, refresh, notificationsVersion, pushState, pushBusy, enablePhoneNotifications, disablePhoneNotifications }}>{children}</Context.Provider>
 }

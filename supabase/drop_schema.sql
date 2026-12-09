@@ -6,6 +6,7 @@
 
 begin;
 
+drop function if exists public.list_my_conversations(integer,integer);
 drop function if exists public.get_admin_cache_revision();
 drop function if exists public.get_list_cache_revision();
 do $$ begin

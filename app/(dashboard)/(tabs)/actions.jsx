@@ -85,6 +85,12 @@ export default function Actions() {
 			onPress: () => router.push("/(dashboard)/my-requests"),
 		},
 		{
+			icon: "chatbubbles-outline",
+			title: "My messages",
+			subtitle: "Private chats on accepted requests.",
+			onPress: () => router.push("/(dashboard)/messages"),
+		},
+		{
 			icon: "flag-outline",
 			title: "My reports",
 			subtitle: "Reports and administrator replies.",
@@ -110,7 +116,7 @@ export default function Actions() {
 					<AdminActionTile key={item.title} {...item} />
 				))}
 			</View>
-			<SectionTitle subtitle="Your own posts, response requests and reports.">Your activity</SectionTitle>
+			<SectionTitle subtitle="Your own posts, response requests, messages and reports.">Your activity</SectionTitle>
 			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
 				{activity.map((item) => (
 					<AdminActionTile key={item.title} {...item} />

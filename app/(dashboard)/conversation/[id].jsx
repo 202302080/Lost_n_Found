@@ -12,6 +12,7 @@ import { useToast } from '../../../components/Toast'
 import { PostListSkeleton } from '../../../components/MotionUI'
 import { useUser } from '../../../hooks/useUser'
 import { useKeyboardOcclusion } from '../../../hooks/useKeyboardOcclusion'
+import { useNotifications } from '../../../contexts/NotificationsContext'
 import { errorMessage } from '../../../lib/errors'
 import { footerBottomPadding } from '../../../lib/safeArea'
 import { supabase } from '../../../lib/supabase'
@@ -23,6 +24,7 @@ const mergeMessages = (previous, incoming) => [...new Map([...previous, ...incom
 const nameOf = person => `${person?.first_name || ''} ${person?.last_name || ''}`.trim() || 'CVSU user'
 export default function Conversation() {
   const { id } = useLocalSearchParams(); const router = useRouter(); const insets = useSafeAreaInsets(); const { user } = useUser(); const toast = useToast()
+  const { refresh: refreshNotifications } = useNotifications()
   const { keyboardOpen } = useKeyboardOcclusion()
   const { height: keyboardHeight } = useReanimatedKeyboardAnimation()
   const keyboardListSpace = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, -keyboardHeight.value) }))
@@ -64,6 +66,12 @@ export default function Conversation() {
     } catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load this conversation. Please try again.')) }
     finally { if (request === requestId.current) setLoading(false) }
   }, [id, user?.id])
+  // Messages seen here should not stay unread in the Messages tab or the badges.
+  const markRead = useCallback(async () => {
+    if (!user?.id || typeof id !== 'string') return
+    const { error: err } = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('recipient_id', user.id).eq('claim_id', id).eq('kind', 'message_received').is('read_at', null)
+    if (!err) refreshNotifications()
+  }, [id, user?.id, refreshNotifications])
   const refreshLatest = useCallback(async () => {
     if (!user?.id || typeof id !== 'string') return
     const request = requestId.current
@@ -73,18 +81,18 @@ export default function Conversation() {
   useFocusEffect(useCallback(() => {
     if (!user?.id || typeof id !== 'string') return
     let active = true
-    setMessages([]); setPage(0); setMore(false); load()
+    setMessages([]); setPage(0); setMore(false); load(); markRead()
     const channel = supabase.channel(`claim-messages:${id}:${user.id}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'claim_messages', filter: `claim_id=eq.${id}` }, payload => {
-        if (active) setMessages(previous => mergeMessages(previous, [payload.new]))
+        if (active) { setMessages(previous => mergeMessages(previous, [payload.new])); if (payload.new?.sender_id !== user.id) markRead() }
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'post_claims', filter: `id=eq.${id}` }, () => { if (active) load() })
       .subscribe(status => { if (active && status === 'SUBSCRIBED') refreshLatest() })
     // Catch missed events after network interruptions, even if Realtime is unavailable.
     const timer = setInterval(() => { if (active && AppState.currentState === 'active') refreshLatest() }, 15000)
     const appState = AppState.addEventListener('change', state => { if (active && state === 'active') { setNow(Date.now()); refreshLatest(); load() } })
-    return () => { active = false; requestId.current += 1; clearInterval(timer); appState.remove(); supabase.removeChannel(channel) }
-  }, [id, load, refreshLatest, user?.id]))
+    return () => { active = false; requestId.current += 1; clearInterval(timer); appState.remove(); supabase.removeChannel(channel); markRead() }
+  }, [id, load, refreshLatest, markRead, user?.id]))
   useEffect(() => {
     if (retryAt <= Date.now()) return
     setNow(Date.now())
@@ -125,7 +133,7 @@ export default function Conversation() {
     finally { setSending(false) }
   }
   return <View style={ui.page}>
-      <View style={[ui.row, { paddingHorizontal: side, paddingTop: 14, paddingBottom: 12, gap: 4, borderBottomWidth: 1, borderBottomColor: C.line }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/claims')}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><View style={{ flex: 1, minWidth: 0, marginLeft: 8 }}><Text style={[ui.heading, { fontSize: 18 }]} numberOfLines={1}>{claim ? nameOf(other) : 'Conversation'}</Text><Text style={[ui.muted, { fontSize: 12 }]} numberOfLines={1}>{claim?.posts?.item || 'Private conversation'}</Text></View><TouchableOpacity onPress={() => setSafetyHelp(true)} accessibilityRole="button" accessibilityLabel="Conversation safety guidance" style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="help-circle-outline" size={22} color={C.green} /></TouchableOpacity><TouchableOpacity disabled={!claim} onPress={() => setBlockDialog(true)} accessibilityRole="button" accessibilityLabel={blocked ? "Unblock user" : "Block user"} style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center' }}><MaterialCommunityIcons name="shield-outline" size={22} color={C.green} /></TouchableOpacity><TouchableOpacity onPress={() => load()} accessibilityRole="button" accessibilityLabel="Refresh conversation" style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center' }}><MaterialCommunityIcons name="refresh" size={22} color={C.green} /></TouchableOpacity></View>
+      <View style={[ui.row, { paddingHorizontal: side, paddingTop: 14, paddingBottom: 12, gap: 4, borderBottomWidth: 1, borderBottomColor: C.line }]}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => router.canGoBack() ? router.back() : router.replace('/(dashboard)/messages')}><Ionicons name="chevron-back" size={24} color={C.text} /></TouchableOpacity><View style={{ flex: 1, minWidth: 0, marginLeft: 8 }}><Text style={[ui.heading, { fontSize: 18 }]} numberOfLines={1}>{claim ? nameOf(other) : 'Conversation'}</Text><Text style={[ui.muted, { fontSize: 12 }]} numberOfLines={1}>{claim?.posts?.item || 'Private conversation'}</Text></View><TouchableOpacity onPress={() => setSafetyHelp(true)} accessibilityRole="button" accessibilityLabel="Conversation safety guidance" style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="help-circle-outline" size={22} color={C.green} /></TouchableOpacity><TouchableOpacity disabled={!claim} onPress={() => setBlockDialog(true)} accessibilityRole="button" accessibilityLabel={blocked ? "Unblock user" : "Block user"} style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center' }}><MaterialCommunityIcons name="shield-outline" size={22} color={C.green} /></TouchableOpacity><TouchableOpacity onPress={() => load()} accessibilityRole="button" accessibilityLabel="Refresh conversation" style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center' }}><MaterialCommunityIcons name="refresh" size={22} color={C.green} /></TouchableOpacity></View>
       {showSafety && <View style={[ui.row, { backgroundColor: C.sage, marginHorizontal: side, marginTop: 8, paddingLeft: 12, borderRadius: 10, gap: 6 }]}><Text style={{ flex: 1, color: C.green, fontSize: 12, lineHeight: 18 }}>Stay safe: don’t share login codes or send payment to retrieve an item. <Text accessibilityRole="link" onPress={() => setSafetyHelp(true)} style={{ fontWeight: '700' }}>Learn more</Text></Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss safety notice" onPress={dismissSafety} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="close" size={20} color={C.green} /></TouchableOpacity></View>}
       {!!error && <View style={{ paddingHorizontal: side }}><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>{!claim && <TouchableOpacity style={ui.outline} onPress={() => load()}><Text>Try again</Text></TouchableOpacity>}</View>}
       {!!retrySeconds && <Text accessibilityLiveRegion="polite" style={[ui.muted, { paddingHorizontal: side, marginTop: 8 }]}>Please wait before sending another message. You can send again in {retrySeconds < 60 ? `${retrySeconds} seconds` : `${Math.ceil(retrySeconds / 60)} minutes`}.</Text>}

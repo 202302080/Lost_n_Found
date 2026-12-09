@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { CREATE_BUTTON_CLEARANCE } from '../../../components/DashboardTabs'
 import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -115,7 +116,7 @@ export default function Profile() {
 	}
 	return (
 		<View style={ui.page}>
-			<ScrollView contentContainerStyle={[ui.content, { paddingTop: 8, paddingBottom: 30 }]}>
+			<ScrollView contentContainerStyle={[ui.content, { paddingTop: 8, paddingBottom: CREATE_BUTTON_CLEARANCE }]}>
 				<View style={ui.tabHeader}>
 					<Text accessibilityRole="header" style={ui.title}>
 						{isAdmin ? "Administrator" : "Profile"}

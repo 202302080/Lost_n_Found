@@ -15,7 +15,8 @@
     "test:admin-items": "node scripts/test-admin-items.cjs",
     "test:admin-audit": "node scripts/test-admin-audit.cjs",
     "test:bugs": "node scripts/test-bug-reports.cjs",
-    "test:seeds": "node scripts/test-seeds.cjs"
+    "test:seeds": "node scripts/test-seeds.cjs",
+    "test:conversations": "node scripts/test-conversations.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/nunito": "^0.4.2",
