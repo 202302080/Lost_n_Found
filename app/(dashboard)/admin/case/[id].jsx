@@ -194,23 +194,18 @@ export default function AdminCase() {
 
 	async function submitSheet(text, valid) {
 		if (actionBusy || !caseRow) return;
-		const minimum = ["note", "reply"].includes(sheet) ? 1 : 5;
-		if (!valid || text.length < minimum) {
-			setSheetError(minimum === 1 ? "Enter at least 1 character." : "Enter at least 5 characters.");
+		if (!valid || text.length < 5) {
+			setSheetError("Enter at least 5 characters.");
 			return;
 		}
 		setActionBusy(true);
 		setSheetError("");
 		try {
 			let result;
-			if (sheet === "note") result = await supabase.rpc("admin_add_note", { p_case_id: caseRow.id, p_body: text });
-			else if (sheet === "reply") result = await supabase.rpc("admin_reply_reporter", { p_case_id: caseRow.id, p_body: text });
-			else if (sheet === "hide") result = await supabase.rpc("admin_hide_content", { p_case_id: caseRow.id, p_reason: text });
+			if (sheet === "hide") result = await supabase.rpc("admin_hide_content", { p_case_id: caseRow.id, p_reason: text });
 			else if (sheet === "restore") result = await supabase.rpc("admin_restore_content", { p_case_id: caseRow.id, p_reason: text });
 			if (result?.error) throw result.error;
 			const messages = {
-				note: "Internal note added.",
-				reply: "Reply sent to the reporter.",
 				hide: "Content hidden.",
 				restore: "Content restored.",
 			};
@@ -228,22 +223,6 @@ export default function AdminCase() {
 	const title = loading && !payload ? "Case details" : subject;
 
 	const sheetProps = {
-		note: {
-			title: "Add internal note",
-			label: "Internal note",
-			placeholder: "What should other administrators know?",
-			submitLabel: "Add note",
-			minLength: 1,
-			hint: "Internal notes are never shown to the reporter.",
-		},
-		reply: {
-			title: "Reply to reporter",
-			label: "Reply",
-			placeholder: "Explain the outcome or ask for more information.",
-			submitLabel: "Send reply",
-			minLength: 1,
-			hint: "The reporter sees this reply in My reports and receives a notification.",
-		},
 		hide: {
 			title: "Hide reported content",
 			label: "Reason for hiding",
@@ -540,31 +519,6 @@ export default function AdminCase() {
 							)}
 						</Section>
 
-						<Section title="Notes and replies" subtitle="Internal notes stay administrator-only. Replies are visible to the reporter.">
-							{(payload.comments || []).length === 0 && <Text style={ui.muted}>No notes or replies yet.</Text>}
-							{(payload.comments || []).map((comment) => (
-								<View key={comment.id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10, marginTop: 10 }}>
-									<View style={[ui.row, { gap: 8, flexWrap: "wrap" }]}>
-										<Text style={{ color: C.text, fontWeight: "700", flexShrink: 1 }}>{comment.author_name}</Text>
-										<Text
-											style={{ color: comment.visibility === "reporter" ? C.green : C.muted, fontSize: 12, fontWeight: "700" }}>
-											{comment.visibility === "reporter" ? "REPLY TO REPORTER" : "INTERNAL NOTE"}
-										</Text>
-									</View>
-									<Text style={{ color: C.text, lineHeight: 21, marginTop: 5 }}>{comment.body}</Text>
-									<Text style={[ui.muted, { fontSize: 12, marginTop: 4 }]}>{new Date(comment.created_at).toLocaleString()}</Text>
-								</View>
-							))}
-							<View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
-								<TouchableOpacity accessibilityRole="button" onPress={() => openSheet("note")} style={[ui.outline, { flex: 1 }]}>
-									<Text style={{ color: C.green, fontWeight: "700" }}>Add note</Text>
-								</TouchableOpacity>
-								<TouchableOpacity accessibilityRole="button" onPress={() => openSheet("reply")} style={[ui.button, { flex: 1 }]}>
-									<Text style={ui.buttonText}>Reply to reporter</Text>
-								</TouchableOpacity>
-							</View>
-						</Section>
-
 						{(payload.related || []).length > 0 && (
 							<Section title="Related cases">
 								{payload.related.map((item) => (
@@ -606,7 +560,7 @@ export default function AdminCase() {
 					label={sheetProps[sheet].label}
 					placeholder={sheetProps[sheet].placeholder}
 					submitLabel={sheetProps[sheet].submitLabel}
-					minLength={sheetProps[sheet].minLength || 5}
+					minLength={5}
 					hint={sheetProps[sheet].hint}
 					busy={actionBusy}
 					error={sheetError}

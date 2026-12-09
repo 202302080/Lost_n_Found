@@ -120,9 +120,17 @@ async function main() {
     assert.equal(await scalar(db, 'select review_status from public.chat_reports where id=$1', [chatReport]), 'resolved')
     await actor(db, ids.admin)
     await actor(db, ids.poster)
-    assert.equal((await db.query('select * from public.list_my_reports(0)')).rows[0].status, 'resolved')
+    const resolvedReport = (await db.query('select * from public.list_my_reports(0)')).rows[0]
+    assert.equal(resolvedReport.status, 'resolved')
+    assert.equal(resolvedReport.reply, 'Your report was reviewed and resolved with the requested information.')
+    // Priority-only updates must not overwrite the auto-generated reporter reply.
+    await actor(db, ids.admin)
+    await db.query('select public.admin_update_case($1,$2,$3,$4,$5,$6)', [caseId, 2, null, null, 'urgent', 'Internal priority change.'])
+    await actor(db, ids.poster)
+    assert.equal((await db.query('select * from public.list_my_reports(0)')).rows[0].reply, 'Your report was reviewed and resolved with the requested information.')
     // The reporter is told about each status change (in review, then resolved).
     assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2 and case_id=$3', [ids.poster, 'report_status_changed', caseId]), 2)
+    await actor(db, ids.admin)
 
     // Post reports enter the same queue and hidden posts leave normal reads.
     await actor(db, ids.requester)
@@ -151,6 +159,7 @@ async function main() {
     assert.equal((await db.query('select id from public.posts where id=$1', [post])).rows.length, 1)
     await actor(db, ids.requester)
     assert.equal((await db.query('select id from public.posts where id=$1', [post])).rows.length, 1)
+    assert.equal((await db.query('select * from public.list_my_reports(0)')).rows[0].reply, 'An administrator hid the reported content after reviewing your report.')
     await rejects(db.query(`select public.create_post_claim_with_contact($1,'A distinctive black wallet','09222222222','Requester account')`, [post]), /no longer active/)
     await actor(db, ids.admin)
     const hiddenDetail = await scalar(db, 'select public.admin_get_case($1)', [postCase.id])
@@ -159,6 +168,9 @@ async function main() {
     await admin(db)
     assert.equal(await scalar(db, 'select hidden_at from public.posts where id=$1', [post]), null)
     assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2', [ids.poster, 'content_restored']), 1, 'the post owner must be notified when a post is restored')
+    await actor(db, ids.requester)
+    assert.equal((await db.query('select * from public.list_my_reports(0)')).rows[0].reply, 'An administrator restored the reported content after reviewing your report.')
+    assert.equal(await scalar(db, 'select count(*)::int from public.notifications where recipient_id=$1 and kind=$2 and case_id=$3', [ids.requester, 'report_reply', postCase.id]), 2)
     await actor(db, ids.outsider)
     assert.equal((await db.query('select id from public.posts where id=$1', [post])).rows.length, 1)
 
