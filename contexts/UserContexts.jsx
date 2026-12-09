@@ -4,15 +4,18 @@ import { imageUrl } from "../lib/data";
 import { normalizeCvsuEmail } from "../lib/signup-validation";
 import { unregisterPushDevice } from "../lib/pushNotifications";
 import { setListCacheOwner } from "../lib/listCache";
+import { Image } from "expo-image";
+import { Platform } from "react-native";
 
 export const UserContext = createContext();
 export function UserProvider({ children }) {
+	useEffect(() => { if (Platform.OS === 'ios') Image.configureCache({ maxMemoryCost: 32 * 1024 * 1024, maxMemoryCount: 30 }) }, []);
 	const [user, setUser] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [sessionError, setSessionError] = useState(false);
 	const [mfaRequired, setMfaRequired] = useState(false);
 	const [postsVersion, setPostsVersion] = useState(0);
-	useEffect(() => { setListCacheOwner(user?.id || null); return () => setListCacheOwner(null) }, [user?.id]);
+	useEffect(() => { setListCacheOwner(user?.id || null); return () => { setListCacheOwner(null); Image.clearMemoryCache().catch(() => {}) } }, [user?.id]);
 	const mounted = useRef(false);
 	const revision = useRef(0);
 	const loadUser = useCallback(async (session) => {
