@@ -48,7 +48,7 @@ export default function Conversation() {
     if (typeof id !== 'string') { setError('This conversation is unavailable.'); setLoading(false); return }
     const request = ++requestId.current; setLoading(true); setError('')
     try {
-      const messagesQuery = supabase.from('claim_messages').select('id,sender_id,body,created_at').eq('claim_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(next * PAGE_SIZE, (next + 1) * PAGE_SIZE - 1)
+      const messagesQuery = supabase.from('claim_messages').select('id,sender_id,body,created_at,action_kind').eq('claim_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(next * PAGE_SIZE, (next + 1) * PAGE_SIZE - 1)
       const [claimResult, messageResult] = await Promise.all([
         supabase.from('post_claims').select('id,status,poster_id,requester_id,posts(item),poster:profiles!post_claims_poster_id_fkey(first_name,last_name),requester:profiles!post_claims_requester_id_fkey(first_name,last_name)').eq('id', id).maybeSingle(), messagesQuery,
       ])
@@ -75,7 +75,7 @@ export default function Conversation() {
   const refreshLatest = useCallback(async () => {
     if (!user?.id || typeof id !== 'string') return
     const request = requestId.current
-    const { data, error: err } = await supabase.from('claim_messages').select('id,sender_id,body,created_at').eq('claim_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_SIZE)
+    const { data, error: err } = await supabase.from('claim_messages').select('id,sender_id,body,created_at,action_kind').eq('claim_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_SIZE)
     if (request === requestId.current && !err && data) setMessages(previous => mergeMessages(previous, data))
   }, [id, user?.id])
   useFocusEffect(useCallback(() => {

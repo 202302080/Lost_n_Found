@@ -17,11 +17,18 @@ const BADGE_TONES = {
   orange: { bg: C.orange, fg: '#8b390d' },
   red: { bg: '#f4d9d6', fg: '#a63429' },
   grey: { bg: '#ececea', fg: '#555a54' },
+  blue: { bg: '#e2ebf5', fg: '#2a4d74' },
 }
 export function Badge({ label, type, tone }) {
   const resolved = tone || (type === 'lost' ? 'orange' : type === 'returned' ? 'grey' : 'green')
   const style = BADGE_TONES[resolved] || BADGE_TONES.grey
   return <View style={{ backgroundColor: style.bg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, alignSelf: 'flex-start' }}><Text style={{ fontSize: 11, fontWeight: '600', letterSpacing: 0.3, color: style.fg }}>{String(label || '').toUpperCase()}</Text></View>
+}
+// Active posts with an accepted request show "In handover" instead of "Active".
+export function PostStatusBadge({ post }) {
+  if (post.status === 'returned') return <Badge label="returned" type="returned" />
+  if (post.handoverInProgress) return <Badge label="in handover" tone="blue" />
+  return <Badge label={post.status || 'active'} type={post.status} />
 }
 export function EmptyState({ icon, title, description, actionLabel, onAction }) {
   return <View style={{ flex: 1, minHeight: 240, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 }}>
@@ -34,7 +41,7 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }) 
 export function PostRow({ post, onPress, children, cardStyle }) {
   return <View style={[ui.card, cardStyle]}><TouchableOpacity style={[ui.row, { alignItems: 'center' }]} onPress={onPress} accessibilityRole="button">
     {post.imageUrl ? <Image source={{ uri: post.imageUrl }} style={styles.thumb} /> : <View style={[styles.thumb, styles.placeholder]}><Ionicons name="image-outline" size={28} color="#999" /></View>}
-    <View style={{ flex: 1, marginLeft: 12, gap: 5 }}><Text style={[ui.heading, { fontSize: 16 }]} numberOfLines={2}>{post.item}</Text><View style={[ui.row, { gap: 6, flexWrap: 'wrap' }]}><Badge label={post.type} type={post.type} /><Badge label={post.status || 'active'} type={post.status} /></View><View style={[ui.row, { gap: 5 }]}><Ionicons name="location-outline" size={15} color={C.muted} /><Text style={[ui.muted, { flex: 1, fontSize: 13 }]} numberOfLines={1}>{post.location}</Text></View><View style={[ui.row, { gap: 5 }]}><Ionicons name="time-outline" size={15} color={C.muted} /><Text style={[ui.muted, { fontSize: 13 }]}>{new Date(post.created_at).toLocaleDateString()}</Text></View></View><Ionicons name="chevron-forward" size={19} color={C.text} />
+    <View style={{ flex: 1, marginLeft: 12, gap: 5 }}><Text style={[ui.heading, { fontSize: 16 }]} numberOfLines={2}>{post.item}</Text><View style={[ui.row, { gap: 6, flexWrap: 'wrap' }]}><Badge label={post.type} type={post.type} /><PostStatusBadge post={post} /></View><View style={[ui.row, { gap: 5 }]}><Ionicons name="location-outline" size={15} color={C.muted} /><Text style={[ui.muted, { flex: 1, fontSize: 13 }]} numberOfLines={1}>{post.location}</Text></View><View style={[ui.row, { gap: 5 }]}><Ionicons name="time-outline" size={15} color={C.muted} /><Text style={[ui.muted, { fontSize: 13 }]}>{new Date(post.created_at).toLocaleDateString()}</Text></View></View><Ionicons name="chevron-forward" size={19} color={C.text} />
   </TouchableOpacity>{children}</View>
 }
 const styles = StyleSheet.create({ thumb: { width: '38%', maxWidth: 138, aspectRatio: 1, borderRadius: 10, backgroundColor: '#efeee9' }, placeholder: { alignItems: 'center', justifyContent: 'center' } })

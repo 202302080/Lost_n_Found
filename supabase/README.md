@@ -87,6 +87,8 @@ Apply `migrations/20261207000000_account_sessions.sql` to enable the Active sess
 
 ## Message limits and live updates
 
+Apply `migrations/20261240000000_handover_status_and_proof.sql` after the conversation-list migration, together with the updated client. It adds the private `handover-proofs` bucket, requires 1–3 proof photos from the giver when verifying a handover code, and adds the `post_handovers` table used by the Home handover filter. Older app versions cannot verify handovers after it is applied. See [HANDOVER_PROOF.md](../docs/agent-notes/HANDOVER_PROOF.md).
+
 Apply `migrations/20261239000000_conversation_list.sql` after the notifications-realtime migration before releasing the Messages tab. It adds the read-only `list_my_conversations` RPC (caller permissions, no new tables) and a partial index for unread message notifications.
 
 Apply `migrations/20261208000000_message_rate_realtime.sql` after the earlier migrations. See [MESSAGE_RATE_LIMITS.md](../docs/agent-notes/MESSAGE_RATE_LIMITS.md) for limits, Realtime setup, and verification.

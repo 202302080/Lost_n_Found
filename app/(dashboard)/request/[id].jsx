@@ -8,6 +8,8 @@ import { Avatar } from '../../../components/AccountUI'
 import MessageBubble from '../../../components/MessageBubble'
 import ReportContentModal from '../../../components/ReportContentModal'
 import HandoverDialog from '../../../components/HandoverDialog'
+import HandoverProofs from '../../../components/HandoverProofs'
+import KeyboardDialog from '../../../components/KeyboardDialog'
 import SheetFormScrollView from '../../../components/SheetFormScrollView'
 import MapSheet from '../../../components/MapSheet'
 import { C, ui } from '../../../components/AppUI'
@@ -19,6 +21,9 @@ import { supabase } from '../../../lib/supabase'
 import { useUser } from '../../../hooks/useUser'
 import { useTabletLayout } from '../../../lib/tabletLayout'
 
+// Actions that can carry an optional message to the other participant.
+const NOTE_PROMPTS = { accept: 'e.g. When and where can we meet?', reject: 'Let them know why (optional)', cancel: 'Add a reason (optional)', receive: 'Say thanks or add a note (optional)' }
+const NOTE_LIMIT = 500
 const labels = { accept: 'Accept request', reject: 'Decline', cancel: 'Cancel request', receive: 'Confirm receipt', block: 'Block user', reopen: 'Request to reopen', reopen_accept: 'Accept reopening', reopen_decline: 'Decline reopening' }
 const descriptions = { accept: 'Before accepting, check a detail not shown in the post. Do not ask for passwords, account codes, or full ID numbers. If accepted, both participants can see each other’s contact number and Messenger account while the handover is active.', reject: 'Decline this request?', cancel: 'Cancel this request or handover?', receive: 'Have you received and checked the item? This will complete the handover and mark the post returned.', block: 'Blocking stops new messages and handover verification between you. You can still cancel the handover or request a review.', reopen: 'Ask the other participant to reopen this cancelled handover? They must agree before messaging resumes.', reopen_accept: 'Resume this handover? Both participants can see each other’s contact details again and will need to confirm the handover.', reopen_decline: 'Decline reopening? This request will remain cancelled.' }
 
@@ -36,7 +41,7 @@ function RequestProgress({ status, posterIsViewer, posterName, recipient, myConf
 export default function RequestDetails() {
   const { id } = useLocalSearchParams(); const router = useRouter(); const insets = useSafeAreaInsets(); const { user, notifyPostsChanged } = useUser(); const toast = useToast()
   const L = useTabletLayout({ portraitMaxWidth: 868 })
-  const [handoverOpen, setHandoverOpen] = useState(false); const [helpOpen, setHelpOpen] = useState(false); const [contact, setContact] = useState(null); const [ownContact, setOwnContact] = useState(null); const [contactOpen, setContactOpen] = useState(false); const [contactNumber, setContactNumber] = useState(''); const [messenger, setMessenger] = useState(''); const [contactError, setContactError] = useState(''); const [contactSaveError, setContactSaveError] = useState(''); const [claim, setClaim] = useState(null); const [reopenRequest, setReopenRequest] = useState(null); const [messages, setMessages] = useState([]); const [avatar, setAvatar] = useState(null); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [action, setAction] = useState(null); const [reportTarget, setReportTarget] = useState(null)
+  const [handoverOpen, setHandoverOpen] = useState(false); const [helpOpen, setHelpOpen] = useState(false); const [contact, setContact] = useState(null); const [ownContact, setOwnContact] = useState(null); const [contactOpen, setContactOpen] = useState(false); const [contactNumber, setContactNumber] = useState(''); const [messenger, setMessenger] = useState(''); const [contactError, setContactError] = useState(''); const [contactSaveError, setContactSaveError] = useState(''); const [claim, setClaim] = useState(null); const [reopenRequest, setReopenRequest] = useState(null); const [messages, setMessages] = useState([]); const [avatar, setAvatar] = useState(null); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [action, setAction] = useState(null); const [note, setNote] = useState(''); const [noteError, setNoteError] = useState(''); const [reportTarget, setReportTarget] = useState(null)
   const [safetyBlocked, setSafetyBlocked] = useState(null); const [blockedByMe, setBlockedByMe] = useState(false); const [problemOpen, setProblemOpen] = useState(false); const [reviewOpen, setReviewOpen] = useState(false); const [reviewText, setReviewText] = useState(''); const [reviewError, setReviewError] = useState('')
   const loadRevision = useRef(0)
   const load = useCallback(async () => {
@@ -46,7 +51,7 @@ export default function RequestDetails() {
     try {
       const [c, m, r] = await Promise.all([
         supabase.from('post_claims').select('*,posts(id,item,type,status),poster:profiles!post_claims_poster_id_fkey(first_name,last_name,avatar_path),requester:profiles!post_claims_requester_id_fkey(first_name,last_name,avatar_path)').eq('id', id).maybeSingle(),
-        supabase.from('claim_messages').select('id,sender_id,body,created_at').eq('claim_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(3),
+        supabase.from('claim_messages').select('id,sender_id,body,created_at,action_kind').eq('claim_id', id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(3),
         supabase.from('claim_reopen_requests').select('id,proposed_by,status,created_at').eq('claim_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
       ])
       if (c.error) throw c.error; if (m.error) throw m.error; if (r.error) throw r.error
@@ -79,14 +84,20 @@ export default function RequestDetails() {
     catch (e) { setContactSaveError(errorMessage(e, 'Could not save your contact details. Please try again.')) }
     finally { setBusy(false) }
   }
+  useEffect(() => { if (action) { setNote(''); setNoteError('') } }, [action])
   async function transition() {
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setNoteError('')
+    const message = NOTE_PROMPTS[action] ? note.trim() || null : null
     try {
-      const result = action === 'block' ? await supabase.from('user_blocks').insert({ blocker_id: user.id, blocked_id: claim.poster_id === user.id ? claim.requester_id : claim.poster_id }) : action === 'receive' ? await supabase.rpc('complete_handover', { p_claim_id: id }) : action === 'reopen' ? await supabase.rpc('request_claim_reopen', { p_claim_id: id }) : action === 'reopen_accept' || action === 'reopen_decline' ? await supabase.rpc('respond_claim_reopen', { p_claim_id: id, p_accept: action === 'reopen_accept' }) : await supabase.rpc('transition_post_claim', { p_claim_id: id, p_action: action })
+      const result = action === 'receive' ? await supabase.rpc('complete_handover_with_note', { p_claim_id: id, p_note: message }) : ['accept', 'reject', 'cancel'].includes(action) ? await supabase.rpc('transition_post_claim_with_note', { p_claim_id: id, p_action: action, p_note: message }) : action === 'block' ? await supabase.from('user_blocks').insert({ blocker_id: user.id, blocked_id: claim.poster_id === user.id ? claim.requester_id : claim.poster_id }) : action === 'receive' ? await supabase.rpc('complete_handover', { p_claim_id: id }) : action === 'reopen' ? await supabase.rpc('request_claim_reopen', { p_claim_id: id }) : action === 'reopen_accept' || action === 'reopen_decline' ? await supabase.rpc('respond_claim_reopen', { p_claim_id: id, p_accept: action === 'reopen_accept' }) : await supabase.rpc('transition_post_claim', { p_claim_id: id, p_action: action })
       if (result.error) throw result.error
       setAction(null); notifyPostsChanged(); toast(action === 'block' ? 'User blocked.' : action === 'reopen' ? 'Reopening request sent.' : action === 'reopen_accept' ? 'Handover reopened.' : action === 'reopen_decline' ? 'Reopening declined.' : 'Request updated.'); await load()
     }
-    catch (e) { const message = errorMessage(e, 'Could not update the request. Please try again.'); setError(message); setAction(null); toast(message, 'error'); if (action?.startsWith('reopen')) await load() } finally { setBusy(false) }
+    catch (e) {
+      // Keep the dialog and draft open when only the message was refused.
+      if (String(e?.message || '').startsWith('ACTION_NOTE_')) { setNoteError(errorMessage(e)); return }
+      const failure = errorMessage(e, 'Could not update the request. Please try again.'); setError(failure); setAction(null); toast(failure, 'error'); if (action?.startsWith('reopen')) await load()
+    } finally { setBusy(false) }
   }
   async function submitReview() {
     if (busy) return
@@ -114,6 +125,7 @@ export default function RequestDetails() {
       {claim && <View style={L.wide ? { flexDirection: 'row', gap: 28, alignItems: 'flex-start' } : null}><View style={L.wide ? { flex: 1, minWidth: 0 } : null}>
         <TouchableOpacity style={[ui.card, { padding: 16 }]} onPress={() => router.push({ pathname: '/(dashboard)/post/[id]', params: { id: claim.post_id } })} accessibilityRole="button"><Text style={[ui.muted, { fontSize: 13 }]}>{claim.posts?.type === 'found' ? 'Found item' : 'Lost item'}</Text><Text style={[ui.heading, { marginTop: 4 }]}>{claim.posts?.item || 'Post'}</Text><Text style={{ color: C.green, fontWeight: '700', marginTop: 8, textTransform: 'capitalize' }}>{claim.status === 'completed' ? 'Returned' : claim.status}</Text></TouchableOpacity>
         <RequestProgress status={claim.status} posterIsViewer={own} posterName={nameOf(claim.poster)} recipient={recipient} myConfirmed={myConfirmed} otherConfirmed={otherConfirmed} safetyBlocked={safetyBlocked} />
+        <HandoverProofs claimId={id} giverName={recipient ? name : undefined} viewerId={user?.id} refreshKey={`${claim.status}:${claim.poster_confirmed_at}:${claim.requester_confirmed_at}`} />
         {claim.status === 'pending' && own && safetyBlocked !== false && <View style={[ui.card, { padding: 12 }]}><Text style={[ui.muted, { lineHeight: 20 }]}>{safetyBlocked ? 'This request cannot be accepted while communication is blocked.' : 'Could not check request safety. Refresh to try again.'}</Text><TouchableOpacity accessibilityRole="button" onPress={load} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Refresh status</Text></TouchableOpacity></View>}
         {claim.status === 'accepted' && safetyBlocked !== false && <View style={[ui.card, { padding: 12 }]}><Text style={[ui.muted, { lineHeight: 20 }]}>{safetyBlocked ? 'Handover verification is unavailable while communication is blocked. You can cancel or request a review.' : 'Could not check handover safety. Refresh the request to try again.'}</Text><TouchableOpacity accessibilityRole="button" onPress={load} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: C.green, fontWeight: '700' }}>Refresh status</Text></TouchableOpacity></View>}
         <TouchableOpacity accessibilityRole="button" onPress={() => setProblemOpen(true)} style={{ minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', marginBottom: 6 }}><Text style={{ color: C.green, fontWeight: '700' }}>Something wrong?</Text></TouchableOpacity>
@@ -143,6 +155,17 @@ export default function RequestDetails() {
   </MapSheet>
   <Modal visible={helpOpen} transparent animationType="fade" onRequestClose={() => setHelpOpen(false)}><View style={{ flex: 1, justifyContent: 'center', padding: 24, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, backgroundColor: '#0008' }}><View style={[ui.card, { padding: 20, maxHeight: '100%', marginBottom: 0 }]}><Text accessibilityRole="header" style={ui.heading}>How requests work</Text><ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingTop: 12, paddingBottom: 4 }}><Text style={{ color: C.text, fontWeight: '700', marginBottom: 4 }}>1. Send a request</Text><Text style={[ui.muted, { lineHeight: 21, marginBottom: 14 }]}>The requester tells the poster about the item. Private messaging becomes available after the poster accepts.</Text><Text style={{ color: C.text, fontWeight: '700', marginBottom: 4 }}>2. Poster accepts</Text><Text style={[ui.muted, { lineHeight: 21, marginBottom: 14 }]}>The poster accepts or declines. If accepted, both participants can see each other's contact number and Messenger account during the handover.</Text><Text style={{ color: C.text, fontWeight: '700', marginBottom: 4 }}>3. Hand over the item</Text><Text style={[ui.muted, { lineHeight: 21 }]}>After receiving and checking the item, the recipient shows a QR code or six-digit code. The giver verifies it, then the recipient confirms receipt. Both steps are needed to mark the item returned.</Text></ScrollView><TouchableOpacity accessibilityRole="button" style={[ui.button, { marginTop: 16 }]} onPress={() => setHelpOpen(false)}><Text style={ui.buttonText}>Got it</Text></TouchableOpacity></View></View></Modal>
   <ReportContentModal claimId={id} target={reportTarget} onClose={() => setReportTarget(null)} />
-  <Modal visible={!!action} transparent animationType="fade" onRequestClose={() => { if (!busy) setAction(null) }}><View style={{ flex: 1, justifyContent: 'center', padding: 24, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, backgroundColor: '#0008' }}><View style={[ui.card, { padding: 16, maxHeight: '100%' }]}><Text style={ui.heading}>{action === 'cancel' && claim?.status === 'accepted' ? 'Cancel handover' : action ? labels[action] : ''}?</Text><ScrollView style={{ flexGrow: 0 }}><Text style={[ui.muted, { marginVertical: 12, lineHeight: 20 }]}>{action ? descriptions[action] : ''}</Text></ScrollView><TouchableOpacity style={ui.button} onPress={transition} disabled={busy}><Text style={ui.buttonText}>{busy ? 'Please wait...' : 'Yes, continue'}</Text></TouchableOpacity><TouchableOpacity style={[ui.outline, { marginTop: 8 }]} onPress={() => setAction(null)} disabled={busy}><Text>Cancel</Text></TouchableOpacity></View></View></Modal>
+  <Modal visible={!!action} transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (!busy) setAction(null) }}><KeyboardDialog active={!!action}><View style={[ui.card, { padding: 16, marginTop: insets.top, marginBottom: insets.bottom }]}>
+    <Text accessibilityRole="header" style={ui.heading}>{action === 'cancel' && claim?.status === 'accepted' ? 'Cancel handover' : action ? labels[action] : ''}?</Text>
+    <Text style={[ui.muted, { marginVertical: 12, lineHeight: 20 }]}>{action ? descriptions[action] : ''}</Text>
+    {!!NOTE_PROMPTS[action] && <View style={{ marginBottom: 14 }}>
+      <Text style={[ui.label, { marginTop: 0 }]}>Message to {name} <Text style={[ui.muted, { fontWeight: '400' }]}>(optional)</Text></Text>
+      <TextInput value={note} onChangeText={value => { setNote(value.slice(0, NOTE_LIMIT)); setNoteError('') }} editable={!busy} multiline maxLength={NOTE_LIMIT} placeholder={NOTE_PROMPTS[action]} placeholderTextColor={C.muted} accessibilityLabel={`Optional message to ${name}`} style={[ui.input, { minHeight: 88, textAlignVertical: 'top', paddingTop: 12 }]} />
+      <View style={[ui.row, { justifyContent: 'space-between', marginTop: 6, gap: 10 }]}><Text style={[ui.muted, { fontSize: 12, flex: 1 }]}>Sent in your private conversation with this {action === 'accept' ? 'acceptance' : action === 'reject' ? 'decision' : action === 'receive' ? 'confirmation' : 'cancellation'}.</Text><Text style={[ui.muted, { fontSize: 12 }]}>{note.length}/{NOTE_LIMIT}</Text></View>
+      {!!noteError && <Text style={ui.error} accessibilityLiveRegion="polite">{noteError}</Text>}
+    </View>}
+    <TouchableOpacity style={[ui.button, busy && { opacity: 0.55 }]} accessibilityRole="button" onPress={transition} disabled={busy}><Text style={ui.buttonText}>{busy ? 'Please wait...' : note.trim() && NOTE_PROMPTS[action] ? 'Continue and send message' : 'Yes, continue'}</Text></TouchableOpacity>
+    <TouchableOpacity style={[ui.outline, { marginTop: 8 }]} accessibilityRole="button" onPress={() => setAction(null)} disabled={busy}><Text>Cancel</Text></TouchableOpacity>
+  </View></KeyboardDialog></Modal>
   </KeyboardAvoidingView>
 }

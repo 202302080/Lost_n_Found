@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { Image, Platform, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import * as ImagePicker from 'expo-image-picker'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import SheetFormScrollView from './SheetFormScrollView'
 import { Ionicons } from '@expo/vector-icons'
@@ -8,9 +9,13 @@ import qrcode from 'qrcode-generator'
 import { C, ui } from './AppUI'
 import { errorMessage } from '../lib/errors'
 import { supabase } from '../lib/supabase'
+import { removeImage, uploadImage } from '../lib/data'
 import { useUser } from '../hooks/useUser'
 import { clearHandoverCode, readHandoverCode, writeHandoverCode } from '../lib/handoverCodeStorage'
 import MapSheet from './MapSheet'
+
+const MAX_PROOFS = 3
+const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 function QRCode({ value }) {
   const qr = useMemo(() => { const next = qrcode(0, 'M'); next.addData(value); next.make(); return next }, [value])
@@ -37,6 +42,49 @@ export default function HandoverDialog({ visible, recipient, claimId, active, on
   const memoryCode = useRef(null)
   const memoryKey = useRef(null)
   const statusRequest = useRef(0)
+  // Giver proof photos: { uri, asset, path }. `path` is set once uploaded; the
+  // server records the paths only together with a verified code.
+  const [proofs, setProofs] = useState([])
+  const [note, setNote] = useState('')
+  const proofsRef = useRef([]); proofsRef.current = proofs
+  async function discardProofs() {
+    const uploaded = proofsRef.current.filter(proof => proof.path)
+    proofsRef.current = []; setProofs([])
+    await Promise.all(uploaded.map(proof => removeImage('handover-proofs', proof.path)))
+  }
+  async function addProof() {
+    if (inFlight.current || proofs.length >= MAX_PROOFS) return
+    setError('')
+    try {
+      // Native devices take a fresh photo at the handover; the web has no camera flow here.
+      if (Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync()
+        if (!permission.granted) { setError('Camera access is needed to take a proof photo. Please allow it in your device settings.'); return }
+      }
+      const result = Platform.OS === 'web'
+        ? await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 })
+        : await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+      const asset = result.canceled ? null : result.assets?.[0]
+      if (!asset) return
+      if (asset.mimeType && !PROOF_TYPES.includes(asset.mimeType)) { setError('Please use a JPEG, PNG or WebP photo.'); return }
+      if (asset.fileSize > 10 * 1024 * 1024) { setError('Each photo must be 10 MB or less.'); return }
+      setProofs(previous => previous.length >= MAX_PROOFS ? previous : [...previous, { uri: asset.uri, asset, path: null }])
+    } catch { setError('Could not open your camera. Check camera access and try again.') }
+  }
+  async function removeProof(index) {
+    if (inFlight.current) return
+    const proof = proofs[index]
+    setProofs(previous => previous.filter((_, i) => i !== index))
+    if (proof?.path) removeImage('handover-proofs', proof.path)
+  }
+  // Uploads any photos not yet stored and returns every path, in order.
+  async function uploadProofs() {
+    const next = [...proofsRef.current]
+    for (let i = 0; i < next.length; i++) {
+      if (!next[i].path) { next[i] = { ...next[i], path: await uploadImage('handover-proofs', user.id, next[i].asset, claimId) }; proofsRef.current = next; setProofs(next) }
+    }
+    return next.map(proof => proof.path)
+  }
   async function refreshStatus(fallbackCode = null) {
     if (!user?.id || !claimId) return
     const revision = ++statusRequest.current
@@ -58,7 +106,7 @@ export default function HandoverDialog({ visible, recipient, claimId, active, on
     finally { if (revision === statusRequest.current) setStatusLoading(false) }
   }
   useEffect(() => {
-    if (!visible) { statusRequest.current++; setCode(''); setScanner(false); setError(''); return }
+    if (!visible) { statusRequest.current++; setCode(''); setScanner(false); setError(''); setNote(''); discardProofs(); return }
     setNow(Date.now())
     if (recipient) refreshStatus()
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -98,6 +146,7 @@ export default function HandoverDialog({ visible, recipient, claimId, active, on
   }
   async function verify(value, qr = false) {
     if (inFlight.current) return
+    if (!proofsRef.current.length) { setScanner(false); setError('Add at least one proof photo before verifying.'); return }
     if (!qr && !/^\d{6}$/.test(value)) { setError('Enter the six-digit code.'); return }
     let token = null
     if (qr) {
@@ -107,11 +156,20 @@ export default function HandoverDialog({ visible, recipient, claimId, active, on
     }
     inFlight.current = true; setBusy(true); setError(''); setScanner(false)
     try {
-      const { data, error: err } = await supabase.rpc('verify_handover_code', { p_claim_id: claimId, p_code: qr ? null : value, p_token: token })
+      let paths
+      try { paths = await uploadProofs() } catch (err) { setError(errorMessage(err, 'Could not upload your proof photos. Check your connection and try again.')); return }
+      const { data, error: err } = await supabase.rpc('verify_handover_code', { p_claim_id: claimId, p_code: qr ? null : value, p_token: token, p_proof_paths: paths, p_note: note.trim() || null })
       if (err) throw err
       if (data !== 'verified') { setError(data === 'rate_limited' ? 'Too many attempts. Wait 10 minutes before trying again.' : data === 'expired' ? 'This code is unavailable or expired. Ask the recipient to generate a new one.' : 'That code is incorrect. Check it and try again.'); return }
+      // The server now holds these photos as locked evidence; do not delete them on close.
+      proofsRef.current = []; setProofs([]); setNote('')
       onVerified()
-    } catch (err) { setError(errorMessage(err, 'Could not verify the handover. Please try again.')) }
+    } catch (err) {
+      if (String(err?.message || '').startsWith('ACTION_NOTE_')) setError(errorMessage(err))
+      else if (err?.message === 'HANDOVER_PROOF_REQUIRED') setError('Add at least one proof photo before verifying.')
+      else if (err?.message === 'HANDOVER_PROOF_INVALID') { setProofs(previous => previous.map(proof => ({ ...proof, path: null }))); setError('Your proof photos could not be attached. Please try again.') }
+      else setError(errorMessage(err, 'Could not verify the handover. Please try again.'))
+    }
     finally { inFlight.current = false; setBusy(false) }
   }
   async function openScanner() {
@@ -121,7 +179,7 @@ export default function HandoverDialog({ visible, recipient, claimId, active, on
     setScanner(true)
   }
   const close = () => { if (!inFlight.current) onClose() }
-  const footer = scanner ? <TouchableOpacity style={ui.outline} onPress={() => setScanner(false)} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Enter code instead</Text></TouchableOpacity> : recipient && error && !status ? <TouchableOpacity style={ui.outline} onPress={() => refreshStatus()} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Retry</Text></TouchableOpacity> : recipient && activeCode ? <TouchableOpacity style={ui.outline} onPress={close} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Close</Text></TouchableOpacity> : <TouchableOpacity style={[ui.button, (busy || statusLoading || (recipient && waiting)) && { opacity: 0.55 }]} onPress={recipient ? generate : () => verify(code)} disabled={busy || statusLoading || (recipient && waiting)} accessibilityRole="button"><Text style={ui.buttonText}>{busy || statusLoading ? 'Please wait...' : recipient ? (waiting ? `New code in ${remaining(availableTime)}` : 'Generate handover code') : 'Confirm handover'}</Text></TouchableOpacity>
+  const footer = scanner ? <TouchableOpacity style={ui.outline} onPress={() => setScanner(false)} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Enter code instead</Text></TouchableOpacity> : recipient && error && !status ? <TouchableOpacity style={ui.outline} onPress={() => refreshStatus()} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Retry</Text></TouchableOpacity> : recipient && activeCode ? <TouchableOpacity style={ui.outline} onPress={close} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Close</Text></TouchableOpacity> : <TouchableOpacity style={[ui.button, (busy || statusLoading || (recipient && waiting) || (!recipient && !proofs.length)) && { opacity: 0.55 }]} onPress={recipient ? generate : () => verify(code)} disabled={busy || statusLoading || (recipient && waiting) || (!recipient && !proofs.length)} accessibilityRole="button"><Text style={ui.buttonText}>{busy || statusLoading ? 'Please wait...' : recipient ? (waiting ? `New code in ${remaining(availableTime)}` : 'Generate handover code') : 'Confirm handover'}</Text></TouchableOpacity>
   return <MapSheet visible={visible} onClose={close} title={scanner ? 'Scan handover code' : recipient ? 'Receive item' : 'Hand over item'} keyboardAware dismissDisabled={busy} maxSheetHeight={620} footer={footer}>
       {scanner ? <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: 12 }}><CameraView style={{ flex: 1, borderRadius: 14, overflow: 'hidden' }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={result => verify(result.data, true)} /><Text style={[ui.muted, { textAlign: 'center', paddingTop: 12 }]}>Point your camera at the recipient's QR code.</Text></View> : <SheetFormScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
         <View style={[ui.row, { backgroundColor: C.sage, borderRadius: 12, padding: 12, marginBottom: 18, gap: 10, alignItems: 'flex-start' }]}><Ionicons name="shield-checkmark-outline" size={20} color={C.green} /><Text style={{ flex: 1, color: C.green, lineHeight: 20 }}>{recipient ? 'Show the code only after receiving and checking the item.' : 'Scan or enter the code only after handing over the item.'}</Text></View>
@@ -129,12 +187,26 @@ export default function HandoverDialog({ visible, recipient, claimId, active, on
           {statusLoading ? <Text style={[ui.muted, { marginVertical: 32, textAlign: 'center' }]}>Checking your code...</Text> : generated && activeCode ? <View style={{ alignItems: 'center', marginVertical: 24 }}><View style={{ backgroundColor: 'white', padding: 8, borderRadius: 12 }}><QRCode value={`foundit-handover-v1:${claimId}:${generated.token}`} /></View><Text accessibilityLabel={`Handover code ${generated.code.split('').join(' ')}`} style={{ color: C.text, fontWeight: '800', fontSize: 30, letterSpacing: 6, marginTop: 18 }}>{generated.code}</Text><Text style={[ui.muted, { marginTop: 8 }]}>Expires in {remaining(expiryTime)}</Text></View> : <View style={{ alignItems: 'center', paddingVertical: 34 }}><Ionicons name="qr-code-outline" size={64} color={C.green} /><Text style={[ui.muted, { marginTop: 12, textAlign: 'center', lineHeight: 20 }]}>{!status ? 'Your code is unavailable.' : activeCode ? `If you still have the code, reopen it on the device where it was created. Otherwise, you can request a new one in ${remaining(availableTime)}.` : waiting ? `The code expired. You can generate another in ${remaining(availableTime)}.` : 'Generate a code for the other person to scan or enter.'}</Text></View>}
           {!!storageNotice && <Text style={[ui.muted, { lineHeight: 20 }]}>{storageNotice}</Text>}
         </> : <>
-          <Text style={[ui.muted, { lineHeight: 21, marginBottom: 18 }]}>Only continue after you have handed over the item. Scan the recipient’s QR code or enter their six-digit code.</Text>
-          <TouchableOpacity style={ui.button} onPress={openScanner} disabled={busy} accessibilityRole="button"><Text style={ui.buttonText}>Scan QR code</Text></TouchableOpacity>
-          <Text style={[ui.label, { marginTop: 20 }]}>Or enter the 6-digit code</Text><TextInput value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" maxLength={6} style={ui.input} accessibilityLabel="Six-digit handover code" placeholder="000000" />
+          <Text style={[ui.muted, { lineHeight: 21, marginBottom: 16 }]}>Only continue after you have handed over the item.</Text>
+          <Text accessibilityRole="header" style={[ui.heading, { fontSize: 16 }]}>1. Add proof photos</Text>
+          <Text style={[ui.muted, { lineHeight: 20, marginTop: 4, marginBottom: 12 }]}>Take 1–{MAX_PROOFS} clear photos of the item at the handover. They are saved with the verified code, can’t be changed afterwards, and are visible to both of you and administrators.</Text>
+          <View style={[ui.row, { gap: 10, flexWrap: 'wrap', marginBottom: 6 }]}>
+            {proofs.map((proof, index) => <View key={`${proof.uri}-${index}`} style={{ width: 84, height: 84 }}>
+              <Image source={{ uri: proof.uri }} accessibilityLabel={`Proof photo ${index + 1}`} style={{ width: '100%', height: '100%', borderRadius: 12, backgroundColor: C.line }} />
+              <TouchableOpacity onPress={() => removeProof(index)} disabled={busy} accessibilityRole="button" accessibilityLabel={`Remove proof photo ${index + 1}`} hitSlop={8} style={{ position: 'absolute', top: -6, right: -6, width: 26, height: 26, borderRadius: 13, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="close" size={16} color="white" /></TouchableOpacity>
+            </View>)}
+            {proofs.length < MAX_PROOFS && <TouchableOpacity onPress={addProof} disabled={busy} accessibilityRole="button" accessibilityLabel={Platform.OS === 'web' ? 'Add proof photo' : 'Take proof photo'} style={{ width: 84, height: 84, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: '#a6baa8', backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 2 }}><Ionicons name="camera-outline" size={24} color={C.green} /><Text style={{ color: C.green, fontWeight: '700', fontSize: 12 }}>{Platform.OS === 'web' ? 'Add photo' : 'Take photo'}</Text></TouchableOpacity>}
+          </View>
+          <Text style={[ui.label, { marginTop: 14 }]}>Message to the recipient <Text style={[ui.muted, { fontWeight: '400' }]}>(optional)</Text></Text>
+          <TextInput value={note} onChangeText={value => setNote(value.slice(0, 500))} editable={!busy} multiline maxLength={500} placeholder="e.g. Handed it over at the library entrance." placeholderTextColor={C.muted} accessibilityLabel="Optional message to the recipient" style={[ui.input, { minHeight: 72, textAlignVertical: 'top', paddingTop: 12 }]} />
+          <Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>Sent in your private conversation once the code is verified. {note.length}/500</Text>
+          <Text accessibilityRole="header" style={[ui.heading, { fontSize: 16, marginTop: 18 }]}>2. Verify the recipient’s code</Text>
+          {!proofs.length && <Text style={[ui.muted, { lineHeight: 20, marginTop: 4 }]}>Add a proof photo first to unlock verification.</Text>}
+          <TouchableOpacity style={[ui.button, { marginTop: 12 }, (busy || !proofs.length) && { opacity: 0.55 }]} onPress={openScanner} disabled={busy || !proofs.length} accessibilityRole="button" accessibilityState={{ disabled: busy || !proofs.length }}><Text style={ui.buttonText}>Scan QR code</Text></TouchableOpacity>
+          <Text style={[ui.label, { marginTop: 20 }]}>Or enter the 6-digit code</Text><TextInput value={code} editable={!!proofs.length} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" maxLength={6} style={[ui.input, !proofs.length && { opacity: 0.55 }]} accessibilityLabel="Six-digit handover code" placeholder="000000" />
         </>}
         {!!error && <Text style={[ui.error, { marginTop: 14 }]} accessibilityLiveRegion="polite">{error}</Text>}
-        <Text style={[ui.muted, { marginTop: 16, lineHeight: 20, fontSize: 13 }]}>{recipient ? 'After verification, confirm receipt in the request.' : 'After verification, the recipient confirms receipt.'}</Text>
+        <Text style={[ui.muted, { marginTop: 16, lineHeight: 20, fontSize: 13 }]}>{recipient ? 'After verification, confirm receipt in the request.' : 'After verification, your proof is locked and the recipient confirms receipt.'}</Text>
       </SheetFormScrollView>}
   </MapSheet>
 }

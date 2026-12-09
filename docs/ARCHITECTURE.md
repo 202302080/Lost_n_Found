@@ -26,7 +26,7 @@ flowchart LR
             RPC --> PRIV
         end
         RT["Realtime<br/>claim_messages · post_claims<br/>notifications"]
-        ST["Storage (private buckets)<br/>avatars · post-images"]
+        ST["Storage (private buckets)<br/>avatars · post-images · handover-proofs"]
         HOOK["Database webhook<br/>INSERT on notifications"]
         FN["Edge Function<br/>send-notification"]
         PUB --> RT
@@ -93,7 +93,9 @@ sequenceDiagram
     Note over R,P: Private chat via send_claim_message<br/>(rate limited, word filter, block checks)<br/>Contact details via get_accepted_request_contact
     App->>DB: generate_handover_code (recipient)
     DB-->>App: QR token + 6-digit code (stored hashed, 10 min)
-    App->>DB: verify_handover_code (giver scans/enters)
+    App->>DB: upload 1–3 proof photos (handover-proofs bucket)
+    App->>DB: verify_handover_code + proof paths (giver scans/enters)
+    DB-->>DB: record proof atomically, then lock it
     App->>DB: complete_handover (recipient confirms)
     DB-->>RT: post_claims UPDATE
     RT-->>App: both screens update

@@ -71,6 +71,14 @@ async function database() { const db = new PGlite({ extensions: { pgcrypto } });
 async function scalar(db, sql, params = []) { const result = await db.query(sql, params); return Object.values(result.rows[0] || {})[0] }
 async function actor(db, id) { await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]); await db.exec('set role authenticated') }
 async function admin(db) { await db.exec('reset role') }
+// Simulates the giver's proof upload; returns the path array verify_handover_code needs.
+async function proofFor(db, actorId, claimId) {
+  await admin(db)
+  const name = `${actorId}/${claimId}/${require('node:crypto').randomUUID()}.jpg`
+  await db.query("insert into storage.objects(bucket_id,name) values ('handover-proofs',$1)", [name])
+  await actor(db, actorId)
+  return [name]
+}
 async function snapshot(db) {
   const queries = [
     `select n.nspname, c.relname, a.attname, format_type(a.atttypid,a.atttypmod) type, a.attnotnull, pg_get_expr(d.adbin,d.adrelid) default_value, a.attidentity, a.attgenerated from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid left join pg_attrdef d on d.adrelid=c.oid and d.adnum=a.attnum where n.nspname in ('public','private') and c.relkind in ('r','p') and c.relname <> 'unrelated_validation_object' and a.attnum>0 and not a.attisdropped order by 1,2,3`,
@@ -126,9 +134,9 @@ async function exercise(db) {
   await assert.rejects(db.query('select * from public.generate_handover_code($1)', [claim]), /HANDOVER_CODE_WAIT/)
   await actor(db, poster)
   const wrongCode = issued.code === '000000' ? '000001' : '000000'
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [claim, wrongCode]), 'invalid')
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [claim, issued.code]), 'verified')
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [claim, issued.code]), 'expired')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [claim, wrongCode, await proofFor(db, poster, claim)]), 'invalid')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [claim, issued.code, await proofFor(db, poster, claim)]), 'verified')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [claim, issued.code, await proofFor(db, poster, claim)]), 'expired')
   await actor(db, requester)
   assert.equal(await scalar(db, 'select public.complete_handover($1)', [claim]), 'completed')
   assert.equal((await db.query('select * from public.get_request_counterparty_contact($1)', [claim])).rows.length, 0, 'completed request must not reveal contact')
@@ -142,7 +150,7 @@ async function exercise(db) {
   await actor(db, poster); await db.query(`select public.transition_post_claim($1,'accept')`, [lostClaim])
   const qr = (await db.query('select * from public.generate_handover_code($1)', [lostClaim])).rows[0]
   await actor(db, requester)
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,null,$2)', [lostClaim, qr.token]), 'verified')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,null,$2,$3)', [lostClaim, qr.token, await proofFor(db, requester, lostClaim)]), 'verified')
   await actor(db, poster)
   assert.equal(await scalar(db, 'select public.complete_handover($1)', [lostClaim]), 'completed')
 
@@ -156,7 +164,7 @@ async function exercise(db) {
   await actor(db, poster)
   const wrong = first.code === '999999' ? '999998' : '999999'
   // This giver already had one failed attempt above.
-  for (let i = 0; i < 4; i++) assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [thirdClaim, wrong]), 'invalid')
+  for (let i = 0; i < 4; i++) assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [thirdClaim, wrong, await proofFor(db, poster, thirdClaim)]), 'invalid')
   await admin(db)
   await db.query(`update private.handover_codes set expires_at=now()-interval '1 minute' where claim_id=$1`, [thirdClaim])
   await db.query(`update private.handover_issuance set issued_at=now()-interval '11 minutes' where claim_id=$1`, [thirdClaim])
@@ -167,7 +175,7 @@ async function exercise(db) {
   await db.query(`update private.handover_issuance set issued_at=now()-interval '16 minutes' where claim_id=$1`, [thirdClaim])
   await actor(db, outsider); const replacement = (await db.query('select * from public.generate_handover_code($1)', [thirdClaim])).rows[0]
   await actor(db, poster)
-  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null)', [thirdClaim, replacement.code]), 'rate_limited')
+  assert.equal(await scalar(db, 'select public.verify_handover_code($1,$2,null,$3)', [thirdClaim, replacement.code, await proofFor(db, poster, thirdClaim)]), 'rate_limited')
   await db.query(`select public.transition_post_claim($1,'cancel')`, [thirdClaim])
   assert.equal((await db.query('select * from public.get_request_counterparty_contact($1)', [thirdClaim])).rows.length, 0)
   await admin(db)
@@ -224,7 +232,7 @@ async function main() {
       await db.exec(teardown)
       assert.equal(await scalar(db, `select to_regclass('public.post_claims') is null and to_regclass('private.handover_codes') is null and to_regclass('private.requester_claim_contact') is null`), true)
       assert.equal(await scalar(db, `select to_regclass('public.unrelated_validation_object') is not null and to_regclass('auth.users') is not null and to_regclass('storage.buckets') is not null`), true)
-      assert.equal(await scalar(db, `select count(*)::int from storage.buckets`), 2)
+      assert.equal(await scalar(db, `select string_agg(id, ',' order by id) from storage.buckets`), 'avatars,handover-proofs,post-images', 'teardown must preserve app buckets')
       assert.equal(await scalar(db, `select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relkind in ('r','p','S')`), 0, 'teardown left private tables or sequences')
       assert.equal(await scalar(db, `select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private')`), 0, 'teardown left app functions')
       await db.exec(teardown)
@@ -234,5 +242,5 @@ async function main() {
     console.log('Teardown, repeated teardown, preservation of shared objects and rebuild passed on both paths.')
   } finally { await fresh.close(); await upgraded.close() }
 }
-module.exports = { database, read, actor, admin, scalar, migrations }
+module.exports = { database, read, actor, admin, scalar, migrations, proofFor }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1 })

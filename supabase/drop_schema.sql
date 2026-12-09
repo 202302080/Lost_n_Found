@@ -33,6 +33,29 @@ drop policy if exists images_read on storage.objects;
 drop policy if exists images_insert_own on storage.objects;
 drop policy if exists images_update_own on storage.objects;
 drop policy if exists images_delete_own on storage.objects;
+drop policy if exists handover_proofs_read on storage.objects;
+drop policy if exists handover_proofs_insert on storage.objects;
+drop policy if exists handover_proofs_delete_unused on storage.objects;
+-- Handover proof records are deleted; files in the handover-proofs bucket are preserved.
+drop function if exists public.get_handover_proofs(uuid);
+drop function if exists public.transition_post_claim_with_note(uuid,text,text);
+drop function if exists public.complete_handover_with_note(uuid,text);
+drop function if exists private.add_action_note(uuid,text,text);
+drop function if exists private.check_action_note(text);
+drop function if exists public.verify_handover_code(uuid,text,text,text[],text);
+drop function if exists public.verify_handover_code(uuid,text,text,text[]);
+drop function if exists public.verify_handover_code_without_proof(uuid,text,text);
+drop function if exists private.can_upload_handover_proof(text);
+drop function if exists private.can_read_handover_proof(text);
+drop function if exists private.can_delete_handover_proof(text);
+drop function if exists private.handover_giver(uuid);
+drop table if exists private.handover_proofs;
+drop function if exists private.prevent_handover_proof_update();
+do $$ begin
+  if to_regclass('public.post_claims') is not null then execute 'drop trigger if exists sync_post_handover on public.post_claims'; end if;
+end $$;
+drop table if exists public.post_handovers;
+drop function if exists private.sync_post_handover();
 
 -- Remove the policies that reference the admin helpers before removing them.
 do $$ begin

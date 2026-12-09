@@ -12,6 +12,7 @@ import { DetailSection, Fact, PersonRow } from '../../../../components/admin/Adm
 import AdminActionSheet from '../../../../components/admin/AdminActionSheet'
 import { C, ui } from '../../../../components/AppUI'
 import { RequestDetailSkeleton } from '../../../../components/MotionUI'
+import HandoverProofs from '../../../../components/HandoverProofs'
 import { useToast } from '../../../../components/Toast'
 import { useIsAdmin } from '../../../../hooks/useIsAdmin'
 import { auditActionLabel, caseSourceLabel, claimStatusLabel } from '../../../../lib/admin'
@@ -124,6 +125,7 @@ export default function AdminRequest() {
           <Fact label="Code verified" value={handover.verified_at ? new Date(handover.verified_at).toLocaleString() : 'Not verified'} />
           <Fact label="Receipt" value={receipt} />
         </DetailSection>
+        <HandoverProofs claimId={typeof id === 'string' ? id : null} giverName="the giver" />
 
         <DetailSection title="Admin activity">
           {recentAudit.length === 0 && <Text style={ui.muted}>No administrative actions yet.</Text>}
