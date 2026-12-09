@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1034681960331",
+    "project_id": "found-it-47cc3",
+    "storage_bucket": "found-it-47cc3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1034681960331:android:6a17e54e7598d1273b118e",
+        "android_client_info": {
+          "package_name": "com.karlix.LostnFound"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB4f1EJ5sHR_oK6Cx-Z3H59qUQfBItYerE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

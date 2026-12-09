@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabase";
 import { imageUrl } from "../lib/data";
 import { normalizeCvsuEmail } from "../lib/signup-validation";
 import { unregisterPushDevice } from "../lib/pushNotifications";
-import { setListCacheOwner } from "../lib/listCache";
+import { getListRevision, setListCacheOwner } from "../lib/listCache";
 import { Image } from "expo-image";
 import { Platform } from "react-native";
 
@@ -15,7 +15,13 @@ export function UserProvider({ children }) {
 	const [sessionError, setSessionError] = useState(false);
 	const [mfaRequired, setMfaRequired] = useState(false);
 	const [postsVersion, setPostsVersion] = useState(0);
-	useEffect(() => { setListCacheOwner(user?.id || null); return () => { setListCacheOwner(null); Image.clearMemoryCache().catch(() => {}) } }, [user?.id]);
+	const userRef = useRef(null); userRef.current = user;
+	const profileRevision = useRef(null);
+	const profileOwner = useRef(null);
+	const profileGeneration = useRef(0);
+	const photoSignedAt = useRef(0);
+	const profileRefresh = useRef(null);
+	useEffect(() => { setListCacheOwner(user?.id || null); return () => { if (user?.id) { profileGeneration.current++; profileRefresh.current = null } setListCacheOwner(null); Image.clearMemoryCache().catch(() => {}) } }, [user?.id]);
 	const mounted = useRef(false);
 	const revision = useRef(0);
 	const loadUser = useCallback(async (session) => {
@@ -41,6 +47,7 @@ export function UserProvider({ children }) {
 			if (error) throw error;
 			const picture = data?.avatar_path ? await imageUrl("avatars", data.avatar_path) : null;
 			if (!mounted.current || current !== revision.current) return;
+			profileOwner.current = session.user.id; profileRevision.current = null; profileGeneration.current++; photoSignedAt.current = picture ? Date.now() : 0;
 			setUser({
 				id: session.user.id,
 				email: session.user.email,
@@ -133,8 +140,44 @@ export function UserProvider({ children }) {
 		if (error) throw error;
 	}
 	function updateUser(changes) {
+		profileGeneration.current++;
+		if (Object.prototype.hasOwnProperty.call(changes, 'profilePic')) photoSignedAt.current = changes.profilePic ? Date.now() : 0;
 		setUser((prev) => (prev ? { ...prev, ...changes } : prev));
 	}
+	const refreshProfile = useCallback(async ({ forcePhoto = false } = {}) => {
+		const current = userRef.current;
+		if (!current?.id || profileRefresh.current) return;
+		const generation = profileGeneration.current;
+		const operation = (async () => {
+			let version = null;
+			try { version = await getListRevision() } catch (_) { /* Keep the current profile when offline. */ }
+			if (!mounted.current || userRef.current?.id !== current.id || generation !== profileGeneration.current) return;
+			let profile = current;
+			if (version && (profileOwner.current !== current.id || profileRevision.current !== version)) {
+				const { data, error } = await supabase.from('profiles').select('first_name,last_name,avatar_path').eq('id', current.id).single();
+				if (error) throw error;
+				if (!mounted.current || userRef.current?.id !== current.id || generation !== profileGeneration.current) return;
+				profile = { ...current, firstName: data.first_name, lastName: data.last_name, avatarPath: data.avatar_path };
+				profileOwner.current = current.id; profileRevision.current = version;
+			}
+			const changedPhoto = profile.avatarPath !== current.avatarPath;
+			if (profile.avatarPath && (changedPhoto || forcePhoto || !current.profilePic || Date.now() - photoSignedAt.current >= 45 * 60 * 1000)) {
+				const url = await imageUrl('avatars', profile.avatarPath);
+				if (!mounted.current || userRef.current?.id !== current.id || generation !== profileGeneration.current) return;
+				if (url) { profile = { ...profile, profilePic: url }; photoSignedAt.current = Date.now(); }
+				else if (changedPhoto) profile = { ...profile, profilePic: null };
+			} else if (!profile.avatarPath) profile = { ...profile, profilePic: null };
+			if (!mounted.current || userRef.current?.id !== current.id || generation !== profileGeneration.current) return;
+			setUser(previous => {
+				if (previous?.id !== current.id) return previous;
+				if (previous.firstName === profile.firstName && previous.lastName === profile.lastName && previous.avatarPath === profile.avatarPath && previous.profilePic === profile.profilePic) return previous;
+				return { ...previous, firstName: profile.firstName, lastName: profile.lastName, avatarPath: profile.avatarPath, profilePic: profile.profilePic };
+			});
+		})();
+		profileRefresh.current = operation;
+		try { await operation } catch (_) { /* Continue showing the last available profile. */ }
+		finally { if (profileRefresh.current === operation) profileRefresh.current = null; }
+	}, []);
 	return (
 		<UserContext.Provider
 			value={{
@@ -147,6 +190,7 @@ export function UserProvider({ children }) {
 				register,
 				logout,
 				updateUser,
+				refreshProfile,
 				postsVersion,
 				notifyPostsChanged: () => setPostsVersion((v) => v + 1),
 			}}>
