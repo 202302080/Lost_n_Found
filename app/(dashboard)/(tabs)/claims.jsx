@@ -1,11 +1,11 @@
 import { errorMessage } from '../../../lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FlatList, Keyboard, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { AppState, FlatList, Keyboard, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import SheetFormScrollView from '../../../components/SheetFormScrollView'
-import { PostListSkeleton } from '../../../components/MotionUI'
+import { RequestListSkeleton } from '../../../components/MotionUI'
 import MapSheet from '../../../components/MapSheet'
 import FilterDateField from '../../../components/FilterDateField'
 import { postDateBound } from '../../../lib/postDateFilter'
@@ -16,6 +16,8 @@ import { useIsAdmin } from '../../../hooks/useIsAdmin'
 import { useUser } from '../../../hooks/useUser'
 import { supabase } from '../../../lib/supabase'
 import { useTabletLayout } from '../../../lib/tabletLayout'
+import { useNetworkState } from 'expo-network'
+import { clearListCache, getListCache, getListRevision, putListCache } from '../../../lib/listCache'
 
 const PAGE_SIZE = 100
 const nameOf = p => `${p?.first_name || ''} ${p?.last_name || ''}`.trim() || 'CVSU user'
@@ -23,6 +25,10 @@ const statuses = [['all', 'All statuses'], ['pending', 'Pending'], ['accepted', 
 
 export function Claims({ onBack, postSpecific = false, archived = false }) {
   const router = useRouter(); const { postId, postTitle, archive } = useLocalSearchParams(); const isArchive = archived || archive === '1'; const selectedPostId = postSpecific && typeof postId === 'string' ? postId : null; const { user } = useUser()
+  const network = useNetworkState()
+  const offline = network.isConnected === false || network.isInternetReachable === false
+  const [resumeCount, setResumeCount] = useState(0)
+  useEffect(() => { const sub = AppState.addEventListener('change', state => { if (state === 'active') setResumeCount(value => value + 1) }); return () => sub.remove() }, [])
   // Tablets: wider page with request cards two to a row; phones keep the list.
   const { columns, gap, cellWidth, contentStyle } = useTabletLayout({ maxColumns: 2 })
   const cell = node => columns > 1 ? <View style={{ width: cellWidth }}>{node}</View> : node
@@ -35,11 +41,17 @@ export function Claims({ onBack, postSpecific = false, archived = false }) {
   const [dateRange, setDateRange] = useState({ ...emptyRange, from: null, before: null }); const [draftRange, setDraftRange] = useState(emptyRange); const [dateError, setDateError] = useState('')
   function openFilters() { Keyboard.dismiss(); setDraftType(type); setDraftStatus(status); setDraftRange(dateRange); setDateError(''); setFilterOpen(true) }
   const requestId = useRef(0)
+  const rowsRef = useRef([])
+  const cacheRevision = useRef(null)
+  const cacheKey = JSON.stringify(['claims', selectedPostId, postSpecific, isArchive, status, type, queryText, dateRange.from, dateRange.before])
   useEffect(() => { const timer = setTimeout(() => setQueryText(search.trim()), 350); return () => clearTimeout(timer) }, [search])
-  const load = useCallback(async (next = 0) => {
+  const load = useCallback(async (next = 0, revision = null) => {
     const request = ++requestId.current; setLoading(true); setError('')
     try {
       if (postSpecific && !selectedPostId) throw new Error('This post is unavailable.')
+      if (next && cacheRevision.current) { const currentRevision = await getListRevision(); if (request !== requestId.current) return; if (currentRevision !== cacheRevision.current) { await load(0, currentRevision); return } }
+      if (!next && !revision) { try { revision = await getListRevision() } catch (_) { revision = null } }
+      if (request !== requestId.current) return
       let query = supabase.from('post_claims').select('*,posts!inner(id,item,type,status),poster:profiles!post_claims_poster_id_fkey(first_name,last_name),requester:profiles!post_claims_requester_id_fkey(first_name,last_name)').order('created_at', { ascending: false }).order('id', { ascending: false }).range(next * PAGE_SIZE, (next + 1) * PAGE_SIZE - 1)
       if (selectedPostId) query = query.eq('post_id', selectedPostId)
       query = query.in('status', isArchive ? ['completed', 'rejected', 'cancelled'] : ['pending', 'accepted'])
@@ -51,10 +63,29 @@ export function Claims({ onBack, postSpecific = false, archived = false }) {
       const { data, error: err } = await query
       if (err) throw err
       if (request !== requestId.current) return
-      setClaims(prev => next ? [...prev, ...data] : data); setPage(next); setMore(data.length === PAGE_SIZE)
+      if (next && cacheRevision.current) { const currentRevision = await getListRevision(); if (request !== requestId.current) return; if (currentRevision !== cacheRevision.current) { await load(0, currentRevision); return } }
+      if (!next) cacheRevision.current = revision
+      const combined = next ? [...rowsRef.current, ...data] : data
+      rowsRef.current = combined; setClaims(combined); setPage(next); setMore(data.length === PAGE_SIZE)
+      if (cacheRevision.current) putListCache(user?.id, cacheKey, { rows: combined, page: next, more: data.length === PAGE_SIZE, revision: cacheRevision.current })
     } catch (e) { if (request === requestId.current) setError(errorMessage(e, 'Could not load requests. Please try again.')) } finally { if (request === requestId.current) setLoading(false) }
-  }, [selectedPostId, postSpecific, isArchive, status, type, queryText, dateRange.from, dateRange.before])
-  useFocusEffect(useCallback(() => { load() }, [load]))
+  }, [selectedPostId, postSpecific, isArchive, status, type, queryText, dateRange.from, dateRange.before, cacheKey, user?.id])
+  useFocusEffect(useCallback(() => {
+    let active = true
+    const cached = getListCache(user?.id, cacheKey)
+    if (cached) { rowsRef.current = cached.rows; setClaims(cached.rows); setPage(cached.page); setMore(cached.more); setLoading(false); cacheRevision.current = cached.revision }
+    else { rowsRef.current = []; setClaims([]); setPage(0); setMore(false); setLoading(true) }
+    if (offline) { if (cached) setError('Offline. Showing previously loaded requests.'); else { setLoading(false); setError('Connect to the internet to load requests.') } return () => { active = false; requestId.current++ } }
+    ;(async () => {
+      try {
+        const revision = await getListRevision()
+        if (!active) return
+        if (cached && cached.revision === revision) { setError(''); return }
+        await load(0, revision)
+      } catch (err) { if (active) { if (err?.message?.includes('Account access is unavailable')) { clearListCache(user?.id); rowsRef.current = []; setClaims([]); setLoading(false); setError('Account access is unavailable. Please reconnect or sign in again.') } else if (cached) setError('Could not check for updates. Showing previously loaded requests.'); else load(0) } }
+    })()
+    return () => { active = false; requestId.current++ }
+  }, [load, cacheKey, user?.id, offline, resumeCount]))
   const groups = claims.reduce((result, claim) => {
     let group = result.find(item => item.id === claim.post_id)
     if (!group) { group = { id: claim.post_id, title: claim.posts?.item || 'Post', type: claim.posts?.type, statuses: [] }; result.push(group) }
@@ -70,9 +101,9 @@ export function Claims({ onBack, postSpecific = false, archived = false }) {
       {!postSpecific && <PostTypeFilter value={type} onChange={setType} style={{ marginBottom: 14 }} />}
       {status !== 'all' && <Text style={[ui.muted, { marginBottom: 12 }]}>Status: {statuses.find(item => item[0] === status)?.[1]}</Text>}
       {!!error && <View><Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => load()} style={[ui.outline, { marginBottom: 12 }]}><Text style={{ color: C.green, fontWeight: '600' }}>Try again</Text></TouchableOpacity></View>}</>}
-    renderItem={({ item }) => cell(postSpecific ? (() => { const own = item.poster_id === user.id; const other = own ? item.requester : item.poster; return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View request ${own ? 'from' : 'to'} ${nameOf(other)}, ${item.status === 'completed' ? 'returned' : item.status === 'rejected' ? 'declined' : item.status}`} onPress={() => router.push({ pathname: '/(dashboard)/request/[id]', params: { id: item.id } })} style={columns > 1 ? [ui.card, { padding: 14 }] : { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.line }}><View style={[ui.row, { justifyContent: 'space-between', gap: 10 }]}><Text style={[ui.heading, { fontSize: 16, flex: 1 }]}>{own ? 'Request from' : 'Request to'} {nameOf(other)}</Text><Ionicons name="chevron-forward" size={19} color={C.muted} /></View><View style={{ marginTop: 6 }}><Badge label={item.status === 'completed' ? 'Returned' : item.status === 'rejected' ? 'Declined' : item.status} tone={item.status === 'pending' ? 'orange' : item.status === 'accepted' ? 'green' : 'grey'} /></View><Text numberOfLines={2} style={{ color: C.text, marginTop: 6, lineHeight: 20 }}>{item.details}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>{new Date(item.created_at).toLocaleString()}</Text></TouchableOpacity> })() : <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View requests for ${item.title}${!isArchive ? `, ${item.statuses.filter(value => value === 'pending' || value === 'accepted').join(' and ')}` : ''}`} onPress={() => router.push({ pathname: '/(dashboard)/post-requests', params: { postId: item.id, postTitle: item.title, archive: isArchive ? '1' : '0' } })} style={columns > 1 ? [ui.card, ui.row, { padding: 14, gap: 12 }] : [ui.row, { paddingVertical: 14, gap: 12, borderBottomWidth: 1, borderBottomColor: C.line }]}><Ionicons name={item.type === 'found' ? 'cube-outline' : 'search-outline'} size={21} color={C.green} /><View style={{ flex: 1, minWidth: 0 }}><Text style={[ui.heading, { fontSize: 16 }]} numberOfLines={2}>{item.title}</Text><Text style={[ui.muted, { marginTop: 3 }]}>{item.type === 'found' ? 'Found post' : 'Lost post'}</Text>{!isArchive && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>{['pending', 'accepted'].filter(value => item.statuses.includes(value)).map(value => <Badge key={value} label={value} tone={value === 'pending' ? 'orange' : 'green'} />)}</View>}</View><Ionicons name="chevron-forward" size={19} color={C.muted} /></TouchableOpacity>)}
+    renderItem={({ item }) => cell(postSpecific ? (() => { const own = item.poster_id === user.id; const other = own ? item.requester : item.poster; return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View request ${own ? 'from' : 'to'} ${nameOf(other)}, ${item.status === 'completed' ? 'returned' : item.status === 'rejected' ? 'declined' : item.status}`} onPress={() => router.push({ pathname: '/(dashboard)/request/[id]', params: { id: item.id } })} style={columns > 1 ? [ui.card, { padding: 14 }] : { paddingVertical: 14, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: C.line }}><View style={[ui.row, { justifyContent: 'space-between', gap: 10 }]}><Text style={[ui.heading, { fontSize: 16, flex: 1 }]}>{own ? 'Request from' : 'Request to'} {nameOf(other)}</Text><Ionicons name="chevron-forward" size={19} color={C.muted} /></View><View style={{ marginTop: 6 }}><Badge label={item.status === 'completed' ? 'Returned' : item.status === 'rejected' ? 'Declined' : item.status} tone={item.status === 'pending' ? 'orange' : item.status === 'accepted' ? 'green' : 'grey'} /></View><Text numberOfLines={2} style={{ color: C.text, marginTop: 6, lineHeight: 20 }}>{item.details}</Text><Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>{new Date(item.created_at).toLocaleString()}</Text></TouchableOpacity> })() : <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View requests for ${item.title}${!isArchive ? `, ${item.statuses.filter(value => value === 'pending' || value === 'accepted').join(' and ')}` : ''}`} onPress={() => router.push({ pathname: '/(dashboard)/post-requests', params: { postId: item.id, postTitle: item.title, archive: isArchive ? '1' : '0' } })} style={columns > 1 ? [ui.card, ui.row, { padding: 14, gap: 12 }] : [ui.row, { paddingVertical: 14, paddingHorizontal: 10, gap: 12, borderBottomWidth: 1, borderBottomColor: C.line }]}><Ionicons name={item.type === 'found' ? 'cube-outline' : 'search-outline'} size={21} color={C.green} /><View style={{ flex: 1, minWidth: 0 }}><Text style={[ui.heading, { fontSize: 16 }]} numberOfLines={2}>{item.title}</Text><Text style={[ui.muted, { marginTop: 3 }]}>{item.type === 'found' ? 'Found post' : 'Lost post'}</Text>{!isArchive && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>{['pending', 'accepted'].filter(value => item.statuses.includes(value)).map(value => <Badge key={value} label={value} tone={value === 'pending' ? 'orange' : 'green'} />)}</View>}</View><Ionicons name="chevron-forward" size={19} color={C.muted} /></TouchableOpacity>)}
     ListEmptyComponent={!loading && !error ? <Text style={[ui.muted, { textAlign: 'center', marginTop: 24 }]}>{hasFilter ? 'No matching requests. Try another search or status.' : isArchive ? 'Completed, declined, and cancelled requests will appear here.' : postSpecific ? 'No active requests for this post.' : 'No active requests yet. Responses to your posts and requests you send will appear here.'}</Text> : null}
-    ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !claims.length ? <PostListSkeleton variant={postSpecific ? "request-detail" : "request"} grouped columns={columns} /> : null} /></KeyboardAvoidingView>
+    ListFooterComponent={more ? <TouchableOpacity disabled={loading} style={[ui.outline, { marginTop: 8 }]} onPress={() => load(page + 1)}><Text>{loading ? 'Loading...' : 'Load more'}</Text></TouchableOpacity> : loading && !claims.length ? <RequestListSkeleton postSpecific={postSpecific} archived={isArchive} columns={columns} gap={gap} /> : null} /></KeyboardAvoidingView>
     <MapSheet visible={filterOpen} onClose={() => setFilterOpen(false)} title="Filters" keyboardAware footer={<TouchableOpacity style={ui.button} accessibilityRole="button" onPress={() => { try { const from = postDateBound(draftRange.startDate, draftRange.startTime); const before = postDateBound(draftRange.endDate, draftRange.endTime, true); if (from && before && from >= before) throw new Error('The start must be before the end.'); if (!postSpecific) setType(draftType); setStatus(draftStatus); setDateRange({ ...draftRange, from, before }); setFilterOpen(false) } catch (e) { setDateError(e.message) } }}><Text style={ui.buttonText}>Apply filters</Text></TouchableOpacity>}>
       <SheetFormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }}>
         <TouchableOpacity accessibilityRole="button" onPress={() => { setDraftType('all'); setDraftStatus('all'); setDraftRange(emptyRange); setDateError('') }} style={{ alignSelf: 'flex-end', paddingVertical: 8 }}><Text style={{ color: C.green, fontWeight: '700' }}>Reset</Text></TouchableOpacity>

@@ -1,4 +1,5 @@
 import PasswordChecklist from '../../components/PasswordChecklist'
+import MfaSettings from '../../components/MfaSettings'
 import { passwordError } from '../../lib/password-validation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BackHandler, Text, TextInput, TouchableOpacity, View } from 'react-native'
@@ -39,10 +40,15 @@ export default function ChangePassword() {
   const [code, setCode] = useState('')
   const [verified, setVerified] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [mfaBlocking, setMfaBlocking] = useState(false)
   const [message, setMessage] = useState('')
   const [notice, setNotice] = useState('')
   const busyRef = useRef(false)
   const client = useRef(null)
+  const passwordStarted = !!(currentPassword || password || confirmation)
+  const passwordReady = !!currentPassword && !!password && !passwordError(password) && password !== currentPassword && password === confirmation
+  const showFooter = !mfaBlocking && (step === 'code' || passwordStarted || busy)
+  const actionDisabled = busy || (step === 'password' && !passwordReady)
   if (!client.current) client.current = createTemporaryAuthClient()
 
   useEffect(() => () => { client.current?.auth.signOut({ scope: 'local' }).catch(() => {}) }, [])
@@ -123,7 +129,7 @@ export default function ChangePassword() {
   }
 
   return <KeyboardAvoidingView style={ui.page} behavior="padding" automaticOffset>
-    <KeyboardAwareScrollView bottomOffset={footerHeight + 16} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingTop: 0, paddingBottom: 24 }]}>
+    <KeyboardAwareScrollView bottomOffset={(showFooter ? footerHeight : 0) + 16} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.content, { paddingTop: 0, paddingBottom: 24 }]}>
       <PageHeader title={step === 'password' ? 'Change password' : 'Confirm your email'} onBack={goBack} />
       {step === 'password' ? <>
         <Text style={[ui.muted, { lineHeight: 21, marginBottom: 14 }]}>Enter your current password and choose a new one. We’ll send a code to your email to confirm it’s you.</Text>
@@ -131,6 +137,9 @@ export default function ChangePassword() {
         <PasswordField label="New password" value={password} onChangeText={setPassword} autoComplete="new-password" />
         <PasswordChecklist password={password} />
         <PasswordField label="Confirm new password" value={confirmation} onChangeText={setConfirmation} autoComplete="new-password" />
+        {!!password && !!currentPassword && password === currentPassword && <Text style={ui.error}>Choose a password different from your current password.</Text>}
+        {!!confirmation && confirmation !== password && <Text style={ui.error}>Your new passwords do not match.</Text>}
+        <MfaSettings embedded disabled={busy} onBlockingChange={setMfaBlocking} />
       </> : <>
         <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}><Ionicons name="mail-outline" size={27} color={C.green} /></View>
         <Text style={[ui.heading, { fontSize: 20, marginBottom: 8 }]}>{verified ? 'Email confirmed' : 'Check your email'}</Text>
@@ -141,8 +150,8 @@ export default function ChangePassword() {
       {!!message && <Text style={[ui.error, { marginTop: 12 }]} accessibilityLiveRegion="polite">{message}</Text>}
       {!!notice && <Text style={{ color: C.green, marginTop: 12 }} accessibilityLiveRegion="polite">{notice}</Text>}
     </KeyboardAwareScrollView>
-    <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}>
-      <View style={{ width: '100%', maxWidth: 588, alignSelf: 'center' }}><MotionPressable style={ui.button} disabled={busy} onPress={step === 'password' ? start : confirm} accessibilityRole="button" accessibilityState={{ disabled: busy }}><Text style={ui.buttonText}>{busy ? 'Please wait...' : step === 'password' ? 'Send verification code' : 'Confirm and change password'}</Text></MotionPressable></View>
-    </View>
+    {showFooter && <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}>
+      <View style={{ width: '100%', maxWidth: 588, alignSelf: 'center' }}><MotionPressable style={[ui.button, actionDisabled && { backgroundColor: '#a4aaa5' }]} disabled={actionDisabled} onPress={step === 'password' ? start : confirm} accessibilityRole="button" accessibilityState={{ disabled: actionDisabled }}><Text style={ui.buttonText}>{busy ? 'Please wait...' : step === 'password' ? 'Send verification code' : 'Confirm and change password'}</Text></MotionPressable></View>
+    </View>}
   </KeyboardAvoidingView>
 }

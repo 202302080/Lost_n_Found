@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, Pressable, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -15,6 +15,9 @@ import { auditActionLabel, caseSourceLabel } from "../../lib/admin";
 import { errorMessage } from "../../lib/errors";
 import { useTabletLayout } from "../../lib/tabletLayout";
 import { supabase } from "../../lib/supabase";
+import { useUser } from "../../hooks/useUser";
+import { useNetworkState } from "expo-network";
+import { clearListCache, getAdminRevision, getListCache, putListCache } from "../../lib/listCache";
 
 const RANGES = [7, 30, 90];
 const ACTIVITY_ICONS = {
@@ -222,36 +225,63 @@ export default function AdminDashboard({ mode = "full" }) {
 	const L = useTabletLayout({ maxWidth: 868 });
 	const { unread } = useNotifications();
 	const { isAdmin, loading: adminLoading, error: adminError, refresh: refreshAdmin } = useIsAdmin();
+	const { user } = useUser();
+	const network = useNetworkState();
+	const offline = network.isConnected === false || network.isInternetReachable === false;
+	const [resumeCount, setResumeCount] = useState(0);
+	useEffect(() => { const sub = AppState.addEventListener('change', state => { if (state === 'active') setResumeCount(value => value + 1) }); return () => sub.remove() }, []);
 	const [range, setRange] = useState(30);
 	const [payload, setPayload] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
 	const revision = useRef(0);
 
-	const load = useCallback(async () => {
+	const load = useCallback(async (cacheRevision = null) => {
 		if (!isAdmin) return;
 		const request = ++revision.current;
 		setLoading(true);
 		setError("");
 		try {
+			if (!cacheRevision) { try { cacheRevision = await getAdminRevision() } catch (_) { cacheRevision = null } }
+			if (request !== revision.current) return;
 			const { data, error: err } = await supabase.rpc("admin_dashboard_overview", { p_days: range });
 			if (err) throw err;
 			if (request !== revision.current) return;
 			setPayload(data);
+			if (cacheRevision) putListCache(user?.id, JSON.stringify(['admin-dashboard', range]), { payload: data, revision: cacheRevision });
 		} catch (e) {
-			if (request === revision.current) setError(errorMessage(e, "Could not load the administrator overview. Please try again."));
+			if (request === revision.current) { if (e?.message?.includes('Admin access required')) { clearListCache(user?.id); setPayload(null); } setError(errorMessage(e, "Could not load the administrator overview. Please try again.")); }
 		} finally {
 			if (request === revision.current) setLoading(false);
 		}
-	}, [isAdmin, range]);
+	}, [isAdmin, range, user?.id]);
 
 	useFocusEffect(
 		useCallback(() => {
-			if (!adminLoading && isAdmin) load();
+			let active = true;
+			setPayload(null);
+			if (!adminLoading && isAdmin) {
+				setLoading(true); setError('');
+				if (offline) { setLoading(false); setError('Connect to the internet to verify administrator access.'); }
+				else (async () => {
+					try {
+						const current = await getAdminRevision();
+						if (!active) return;
+						const cached = getListCache(user?.id, JSON.stringify(['admin-dashboard', range]));
+						if (cached?.revision === current) { setPayload(cached.payload); setLoading(false); return; }
+						await load(current);
+					} catch (err) {
+						if (!active) return;
+						if (err?.code === 'PGRST202') { await load(); return; }
+						clearListCache(user?.id); setLoading(false); setError('Could not verify administrator access. Please try again.');
+					}
+				})();
+			}
 			return () => {
+				active = false;
 				revision.current++;
 			};
-		}, [adminLoading, isAdmin, load]),
+		}, [adminLoading, isAdmin, load, range, user?.id, offline, resumeCount]),
 	);
 
 	const goBack = () => (router.canGoBack() ? router.back() : router.replace("/(dashboard)/profile"));
@@ -432,7 +462,7 @@ export default function AdminDashboard({ mode = "full" }) {
 							<Text style={ui.error} accessibilityLiveRegion="polite">
 								{error}
 							</Text>
-							<TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginBottom: 12 }]} onPress={load}>
+							<TouchableOpacity accessibilityRole="button" style={[ui.outline, { marginBottom: 12 }]} onPress={() => load()}>
 								<Text style={{ color: C.green, fontWeight: "700" }}>Try again</Text>
 							</TouchableOpacity>
 						</View>

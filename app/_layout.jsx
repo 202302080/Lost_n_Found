@@ -12,6 +12,8 @@ import { useFonts, Nunito_400Regular, Nunito_700Bold, Nunito_900Black } from '@e
 import { Asset } from 'expo-asset'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useNetworkState } from 'expo-network'
 
 const Rootlayout = () => {
     const [fontsLoaded, fontError] = useFonts({ Nunito_400Regular, Nunito_700Bold, Nunito_900Black })
@@ -38,9 +40,12 @@ const Rootlayout = () => {
 
 function AppContent() {
     const { mfaRequired, retrySession } = useUser()
+    const network = useNetworkState()
+    const insets = useSafeAreaInsets()
+    const offline = network.isConnected === false || network.isInternetReachable === false
     const router = useRouter()
     async function finishMfa() { await retrySession(); router.replace('/(dashboard)/feed') }
-    return <View style={{ flex: 1 }}><NavigationBar style="light" /><StatusBar style="auto" translucent backgroundColor="transparent" /><View style={{ flex: 1, display: mfaRequired ? 'none' : 'flex' }} accessibilityElementsHidden={mfaRequired} importantForAccessibility={mfaRequired ? 'no-hide-descendants' : 'auto'}><Stack screenOptions={{ headerShown: false }}><Stack.Screen name="(auth)" /><Stack.Screen name="(dashboard)" /></Stack></View>{mfaRequired && <MfaChallenge onVerified={finishMfa} />}</View>
+    return <View style={{ flex: 1 }}><NavigationBar style="light" /><StatusBar style="auto" translucent backgroundColor="transparent" />{offline && <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ paddingTop: insets.top + 8, paddingBottom: 8, paddingHorizontal: 16, alignItems: 'center', backgroundColor: '#383d39' }}><Text style={{ color: 'white', fontWeight: '700' }}>No internet connection</Text></View>}<View style={{ flex: 1, display: mfaRequired ? 'none' : 'flex' }} accessibilityElementsHidden={mfaRequired} importantForAccessibility={mfaRequired ? 'no-hide-descendants' : 'auto'}><Stack screenOptions={{ headerShown: false }}><Stack.Screen name="(auth)" /><Stack.Screen name="(dashboard)" /></Stack></View>{mfaRequired && <MfaChallenge onVerified={finishMfa} />}</View>
 }
 
 export default Rootlayout

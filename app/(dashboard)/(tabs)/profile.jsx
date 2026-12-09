@@ -274,19 +274,7 @@ export default function Profile() {
 				)}
 				{!suspended && (
 					<Section title="Account & security">
-						<AccountRow
-							icon="card-account-phone-outline"
-							title="Contact details"
-							subtitle="Contact number and Messenger"
-							onPress={() => router.push("/(dashboard)/contact-details")}
-						/>
-						<AccountRow
-							icon="shield-key-outline"
-							title="Two-factor authentication"
-							subtitle="Manage authenticators"
-							onPress={() => router.push("/(dashboard)/two-factor")}
-						/>
-						<AccountRow icon="lock-outline" title="Change password" onPress={() => router.push("/(dashboard)/change-password")} />
+						<AccountRow icon="lock-outline" title="Sign-in security" subtitle="Password and 2FA" onPress={() => router.push("/(dashboard)/change-password")} />
 						<AccountRow
 							icon="devices"
 							title="Active sessions"

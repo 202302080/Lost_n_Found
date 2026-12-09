@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import { imageUrl } from "../lib/data";
 import { normalizeCvsuEmail } from "../lib/signup-validation";
 import { unregisterPushDevice } from "../lib/pushNotifications";
+import { setListCacheOwner } from "../lib/listCache";
 
 export const UserContext = createContext();
 export function UserProvider({ children }) {
@@ -11,6 +12,7 @@ export function UserProvider({ children }) {
 	const [sessionError, setSessionError] = useState(false);
 	const [mfaRequired, setMfaRequired] = useState(false);
 	const [postsVersion, setPostsVersion] = useState(0);
+	useEffect(() => { setListCacheOwner(user?.id || null); return () => setListCacheOwner(null) }, [user?.id]);
 	const mounted = useRef(false);
 	const revision = useRef(0);
 	const loadUser = useCallback(async (session) => {

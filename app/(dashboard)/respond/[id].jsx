@@ -67,7 +67,7 @@ export default function RespondToPost() {
           {!canRespond && <Text style={ui.error}>{post.user_id === user?.id ? 'You cannot respond to your own post.' : 'This post is no longer active.'}</Text>}
         </>}
       </> : null}
-      {error?.includes('contact details in your profile') && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/contact-details')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: C.green, fontWeight: '700' }}>Add contact details</Text></TouchableOpacity>}
+      {error?.includes('contact details in your profile') && <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(dashboard)/edit-profile')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: C.green, fontWeight: '700' }}>Add contact details</Text></TouchableOpacity>}
       {!!error && <Text style={[ui.error, { marginTop: 14 }]} accessibilityLiveRegion="polite">{error}</Text>}
       {!loading && !post && <TouchableOpacity style={[ui.outline, { marginTop: 12 }]} onPress={load} accessibilityRole="button"><Text style={{ color: C.green, fontWeight: '700' }}>Try again</Text></TouchableOpacity>}
     </KeyboardAwareScrollView>
