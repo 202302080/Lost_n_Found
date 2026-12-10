@@ -13,7 +13,7 @@ async function main() {
 
     // A found post: the poster is the giver, the requester receives the item.
     await actor(db, poster)
-    const post = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description) values ('found','Calculator','09111111111','Poster','Campus','Scientific calculator') returning id`)
+    const post = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ('found','Calculator','09111111111','Poster','Campus','Scientific calculator',14.2005,120.882) returning id`)
     await actor(db, requester)
     const claim = await scalar(db, `select public.create_post_claim_with_contact($1,'It has my name engraved','09222222222','Requester')`, [post])
     await actor(db, outsider); assert.equal(await inProgress(post), false, 'pending request is not a handover')
@@ -93,7 +93,7 @@ async function main() {
 
     // On a lost post the poster owns the item. A new code reuses the photos already attached.
     await actor(db, poster)
-    const lostPost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description) values ('lost','Umbrella','09111111111','Poster','Campus','Black umbrella') returning id`)
+    const lostPost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ('lost','Umbrella','09111111111','Poster','Campus','Black umbrella',14.2005,120.882) returning id`)
     await actor(db, requester); const lostClaim = await scalar(db, `select public.create_post_claim_with_contact($1,'I found a black umbrella','09222222222','Requester')`, [lostPost])
     await actor(db, poster); await db.query(`select public.transition_post_claim($1,'accept')`, [lostClaim])
     const photo = await proofFor(db, poster, lostClaim)
@@ -108,7 +108,7 @@ async function main() {
 
     // Codes issued before photos were required cannot complete a handover.
     await actor(db, poster)
-    const oldPost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description) values ('found','Mug','09111111111','Poster','Campus','White mug') returning id`)
+    const oldPost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ('found','Mug','09111111111','Poster','Campus','White mug',14.2005,120.882) returning id`)
     await actor(db, requester); const oldClaim = await scalar(db, `select public.create_post_claim_with_contact($1,'It has a chip on the handle','09222222222','Requester')`, [oldPost])
     await actor(db, poster); await db.query(`select public.transition_post_claim($1,'accept')`, [oldClaim])
     await actor(db, requester); await assert.rejects(db.query('select * from public.generate_handover_code_without_proof($1)', [oldClaim]), /permission denied/, 'old issue path is not callable')

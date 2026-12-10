@@ -13,7 +13,7 @@ async function main() {
       ($1,'poster@cvsu.edu.ph',now(),'{"first_name":"Paula","last_name":"Poster"}'),
       ($2,'requester@cvsu.edu.ph',now(),'{"first_name":"Rico","last_name":"Requester"}'),
       ($3,'outsider@cvsu.edu.ph',now(),'{}')`, [poster, requester, outsider])
-    const newPost = async item => { await actor(db, poster); return scalar(db, `insert into public.posts(type,item,contact,messenger,location,description) values ('found',$1,'09111111111','Poster','Campus','Description') returning id`, [item]) }
+    const newPost = async item => { await actor(db, poster); return scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ('found',$1,'09111111111','Poster','Campus','Description',14.2005,120.882) returning id`, [item]) }
     const newClaim = async (post, who = requester) => { await actor(db, who); return scalar(db, `select public.create_post_claim_with_contact($1,'This item belongs to me','09222222222','Requester')`, [post]) }
 
     // Pending requests have no conversation yet.

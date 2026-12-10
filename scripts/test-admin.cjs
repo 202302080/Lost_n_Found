@@ -52,8 +52,8 @@ async function main() {
 
     // Build an accepted request and report the requester's initial response.
     await actor(db, ids.poster)
-    const post = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description)
-      values ('found','Wallet','09111111111','Poster account','Campus','Black wallet') returning id`)
+    const post = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude)
+      values ('found','Wallet','09111111111','Poster account','Campus','Black wallet',14.2005,120.882) returning id`)
     await actor(db, ids.requester)
     const claim = await scalar(db, `select public.create_post_claim_with_contact($1,'A distinctive black wallet','09222222222','Requester account')`, [post])
     await actor(db, ids.poster)
@@ -216,11 +216,11 @@ async function main() {
     const limitedStatus = (await db.query('select * from public.get_my_account_status()')).rows[0]
     assert.equal(limitedStatus.restriction_level, 'limited')
     assert.equal(new Date(limitedStatus.ends_at).toISOString(), limitedEndsAt, 'a limited restriction must expose its end date')
-    await rejects(db.query(`insert into public.posts(type,item,contact,messenger,location,description)
-      values ('lost','Keys','09111111111','Requester account','Campus','A keyring')`), /row-level security|permission denied/)
+    await rejects(db.query(`insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude)
+      values ('lost','Keys','09111111111','Requester account','Campus','A keyring',14.2005,120.882)`), /row-level security|permission denied/)
     await actor(db, ids.poster)
-    const sparePost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description)
-      values ('found','Bag','09111111111','Poster account','Campus','A blue bag') returning id`)
+    const sparePost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude)
+      values ('found','Bag','09111111111','Poster account','Campus','A blue bag',14.2005,120.882) returning id`)
     await actor(db, ids.requester)
     await rejects(db.query(`select public.create_post_claim_with_contact($1,'I think this is my bag','09222222222','Requester account')`, [sparePost]), /restricted from creating requests/)
     await rejects(db.query('select public.request_handover_review($1,$2)', [claim, 'Please review this handover because it cannot continue.']), /restricted from submitting review requests/)
@@ -236,8 +236,8 @@ async function main() {
     assert.equal(await scalar(db, `select count(*)::int from public.notifications where recipient_id=$1 and kind='account_restriction_lifted'`, [ids.requester]), 1, 'lifting a restriction must notify the account')
     await actor(db, ids.requester)
     assert.equal(await scalar(db, 'select restriction_level from public.get_my_account_status()'), 'none')
-    await db.query(`insert into public.posts(type,item,contact,messenger,location,description)
-      values ('lost','Keys','09111111111','Requester account','Campus','A keyring')`)
+    await db.query(`insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude)
+      values ('lost','Keys','09111111111','Requester account','Campus','A keyring',14.2005,120.882)`)
 
     // Warnings notify the account but do not limit it.
     await actor(db, ids.admin)
@@ -250,8 +250,8 @@ async function main() {
 
     // Suspension hides normal reads and blocks reporter history, but the member
     // can still read the notices explaining what happened.
-    const outsiderPost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description)
-      values ('found','Umbrella','09333333333','Outsider account','Campus','A blue umbrella') returning id`)
+    const outsiderPost = await scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude)
+      values ('found','Umbrella','09333333333','Outsider account','Campus','A blue umbrella',14.2005,120.882) returning id`)
     await actor(db, ids.admin)
     await db.query('select public.admin_hide_item($1,$2)', [outsiderPost, 'Hidden before the suspension.'])
     await db.query('select public.admin_restrict_account($1,$2,$3,$4)', [ids.outsider, 'suspended', 'Serious safety issue.', null])

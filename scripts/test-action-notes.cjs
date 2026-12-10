@@ -8,7 +8,7 @@ async function main() {
     await db.exec(read('supabase/schema.sql'))
     const [poster, requester, outsider] = ['60000000-0000-4000-8000-000000000001', '60000000-0000-4000-8000-000000000002', '60000000-0000-4000-8000-000000000003']
     await db.query(`insert into auth.users(id,email,email_confirmed_at) values ($1,'poster@cvsu.edu.ph',now()),($2,'requester@cvsu.edu.ph',now()),($3,'outsider@cvsu.edu.ph',now())`, [poster, requester, outsider])
-    const newPost = async (type, item) => { await actor(db, poster); return scalar(db, `insert into public.posts(type,item,contact,messenger,location,description) values ($1,$2,'09111111111','Poster','Campus','Description') returning id`, [type, item]) }
+    const newPost = async (type, item) => { await actor(db, poster); return scalar(db, `insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ($1,$2,'09111111111','Poster','Campus','Description',14.2005,120.882) returning id`, [type, item]) }
     const newClaim = async post => { await actor(db, requester); return scalar(db, `select public.create_post_claim_with_contact($1,'This item is mine, it has a sticker','09222222222','Requester')`, [post]) }
     const act = (claim, action, note) => db.query('select public.transition_post_claim_with_note($1,$2,$3)', [claim, action, note])
     const notes = async claim => { await admin(db); return (await db.query('select sender_id, body, action_kind from public.claim_messages where claim_id=$1 order by created_at, id', [claim])).rows }

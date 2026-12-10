@@ -8,7 +8,7 @@ async function main() {
     await db.exec(read('supabase/schema.sql'))
     const poster = '30000000-0000-4000-8000-000000000001'; const requester = '30000000-0000-4000-8000-000000000002'; const outsider = '30000000-0000-4000-8000-000000000003'
     await db.query(`insert into auth.users(id,email,email_confirmed_at) values ($1,'poster@cvsu.edu.ph',now()),($2,'requester@cvsu.edu.ph',now()),($3,'outsider@cvsu.edu.ph',now())`, [poster,requester,outsider])
-    const post = await scalar(db, `insert into public.posts(user_id,type,item,contact,messenger,location,description) values ($1,'found','Wallet','09111111111','Poster','Campus','Wallet') returning id`, [poster])
+    const post = await scalar(db, `insert into public.posts(user_id,type,item,contact,messenger,location,description,latitude,longitude) values ($1,'found','Wallet','09111111111','Poster','Campus','Wallet',14.2005,120.882) returning id`, [poster])
     await db.query("insert into private.profile_contact(user_id,contact,messenger) values ($1,'09222222222','Requester')", [requester])
     await db.query("insert into auth.mfa_factors(id,user_id,status) values ('40000000-0000-4000-8000-000000000001',$1,'unverified')", [requester])
     await actor(db, requester)
@@ -75,11 +75,11 @@ async function main() {
     await assert.rejects(db.query(`select public.send_claim_message($1,'Closed message')`, [claim]), /only after the request is accepted/)
     assert.equal((await db.query('select id from public.claim_messages where claim_id=$1', [claim])).rows.length, 1)
     await actor(db, outsider)
-    for (let i = 0; i < 5; i++) await db.query(`insert into public.posts(type,item,contact,messenger,location,description) values ('lost','Item','09333333333','User','Campus','A lost item')`)
-    await assert.rejects(db.query(`insert into public.posts(type,item,contact,messenger,location,description) values ('lost','Item','09333333333','User','Campus','A lost item')`), /SAFETY_RATE_LIMIT/)
+    for (let i = 0; i < 5; i++) await db.query(`insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ('lost','Item','09333333333','User','Campus','A lost item',14.2005,120.882)`)
+    await assert.rejects(db.query(`insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ('lost','Item','09333333333','User','Campus','A lost item',14.2005,120.882)`), /SAFETY_RATE_LIMIT/)
     await admin(db); await db.query("select set_config('request.jwt.claim.sub','',false)")
     const posts = []
-    for (let i = 0; i < 11; i++) posts.push(await scalar(db, `insert into public.posts(user_id,type,item,contact,messenger,location,description) values ($1,'found','Item','09111111111','Poster','Campus','Found item') returning id`,[poster]))
+    for (let i = 0; i < 11; i++) posts.push(await scalar(db, `insert into public.posts(user_id,type,item,contact,messenger,location,description,latitude,longitude) values ($1,'found','Item','09111111111','Poster','Campus','Found item',14.2005,120.882) returning id`,[poster]))
     await actor(db, outsider)
     for (let i = 0; i < 10; i++) await db.query(`select public.create_post_claim($1,'I can describe this item')`,[posts[i]])
     await assert.rejects(db.query(`select public.create_post_claim($1,'I can describe this item')`,[posts[10]]), /SAFETY_RATE_LIMIT/)

@@ -18,7 +18,8 @@
     "test:seeds": "node scripts/test-seeds.cjs",
     "test:conversations": "node scripts/test-conversations.cjs",
     "test:handover-proof": "node scripts/test-handover-proof.cjs",
-    "test:action-notes": "node scripts/test-action-notes.cjs"
+    "test:action-notes": "node scripts/test-action-notes.cjs",
+    "test:post-locations": "node scripts/test-post-locations.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/nunito": "^0.4.2",

@@ -1,36 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Text, TouchableOpacity, View } from 'react-native'
 import { WebView } from 'react-native-webview'
-import { Ionicons } from '@expo/vector-icons'
 import { C, ui } from './AppUI'
-import { CAMPUS_BOUNDARY, isInsideCampus } from '../lib/campusBoundary'
-import { MAP_CONTROL_CSS, MAP_RECENTER_SCRIPT } from '../lib/mapControls'
+import { isInsideCampus } from '../lib/campusBoundary'
+import { campusPickerHtml } from '../lib/mapControls'
+import { formatCoordinates, useCampusPlace } from '../lib/campusPlace'
 import MapSheet from './MapSheet'
 
-export default function MapPicker({ visible, onClose, value, onSelect, readOnly = false, locationLabel }) {
+export default function MapPicker({ visible, onClose, value, onSelect, readOnly = false }) {
   const [point, setPoint] = useState(value); const [error, setError] = useState(''); const [mapFailed, setMapFailed] = useState(false); const [mapVersion, setMapVersion] = useState(0)
   useEffect(() => { if (visible) { setPoint(value); setError(''); setMapFailed(false) } }, [visible, value?.latitude, value?.longitude])
-  const lat = Number.isFinite(value?.latitude) ? value.latitude : 14.2005
-  const lon = Number.isFinite(value?.longitude) ? value.longitude : 120.882
-  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;margin:0}${MAP_CONTROL_CSS}</style></head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="window.ReactNativeWebView.postMessage(JSON.stringify({mapError:true}))"></script><script>
-  if (typeof L === 'undefined') { window.ReactNativeWebView.postMessage(JSON.stringify({mapError:true})); } else {
-  var boundary=${JSON.stringify(CAMPUS_BOUNDARY)}; var m=L.map('map').setView([${lat},${lon}],${value ? 17 : 15});
-  var tileErrors=0; L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).on('tileload',function(){tileErrors=0;}).on('tileerror',function(){if(++tileErrors===4)window.ReactNativeWebView.postMessage(JSON.stringify({mapError:true}));}).addTo(m);
-  var campus=L.polygon(boundary,{color:'#205733',weight:2,fillOpacity:0.08}).addTo(m);
-  ${readOnly ? '' : "m.fitBounds(campus.getBounds(),{padding:[20,20]});m.setMaxBounds(campus.getBounds().pad(0.3));"}
-  var marker=${value ? `L.marker([${lat},${lon}]).addTo(m)` : 'null'};
-  ${MAP_RECENTER_SCRIPT}
-  function contains(lat,lon){var hit=false;for(var i=0,j=boundary.length-1;i<boundary.length;j=i++){var y1=boundary[j][0],x1=boundary[j][1],y2=boundary[i][0],x2=boundary[i][1];var cross=(lon-x1)*(y2-y1)-(lat-y1)*(x2-x1);if(Math.abs(cross)<1e-12&&lon>=Math.min(x1,x2)-1e-10&&lon<=Math.max(x1,x2)+1e-10&&lat>=Math.min(y1,y2)-1e-10&&lat<=Math.max(y1,y2)+1e-10)return true;if((y1>lat)!=(y2>lat)&&lon<(x2-x1)*(lat-y1)/(y2-y1)+x1)hit=!hit;}return hit;}
-  ${readOnly ? '' : "m.on('click',function(e){if(!contains(e.latlng.lat,e.latlng.lng)){window.ReactNativeWebView.postMessage(JSON.stringify({outside:true}));return;}if(marker)marker.remove();marker=L.marker(e.latlng).addTo(m);window.ReactNativeWebView.postMessage(JSON.stringify({latitude:e.latlng.lat,longitude:e.latlng.lng}));});"}
-  }
-  </script></body></html>`
+  const html = useMemo(() => campusPickerHtml({ value, readOnly }), [value?.latitude, value?.longitude, readOnly])
+  const place = useCampusPlace(point)
+  const ready = !!point && isInsideCampus(point.latitude, point.longitude)
   const footer = <>
-    <Text style={[ui.muted, { marginBottom: 8, lineHeight: 19 }]}>Tap a point inside the outlined CvSU Indang campus.</Text>
-    {!!error && <Text style={ui.error} accessibilityLiveRegion="polite">{error}</Text>}
-    <TouchableOpacity accessibilityRole="button" disabled={!point || !isInsideCampus(point.latitude, point.longitude)} style={[ui.button, { opacity: point && isInsideCampus(point.latitude, point.longitude) ? 1 : 0.5 }]} onPress={() => { onSelect(point); onClose() }}><Text style={ui.buttonText}>Use this location</Text></TouchableOpacity>
-    {point && <TouchableOpacity accessibilityRole="button" onPress={() => { onSelect(null); onClose() }} style={{ alignItems: 'center', padding: 10 }}><Text style={{ color: C.green, fontWeight: '700' }}>Remove pin</Text></TouchableOpacity>}
+    {ready ? <View style={{ marginBottom: 10 }} accessibilityLiveRegion="polite">
+      <Text style={{ color: C.text, fontWeight: '700' }}>{place.loading ? 'Finding the place…' : place.name || 'Pinned location'}</Text>
+      <Text style={[ui.muted, { fontSize: 12, marginTop: 2 }]}>{formatCoordinates(point)}</Text>
+    </View> : <Text style={[ui.muted, { marginBottom: 8, lineHeight: 19 }]}>Tap where the item was, inside the outlined CvSU Indang campus. The location name is set from your pin.</Text>}
+    {!!(error || place.error) && <Text style={ui.error} accessibilityLiveRegion="polite">{error || place.error}</Text>}
+    <TouchableOpacity accessibilityRole="button" disabled={!ready} accessibilityState={{ disabled: !ready }} style={[ui.button, { opacity: ready ? 1 : 0.5 }]} onPress={() => { onSelect(point); onClose() }}><Text style={ui.buttonText}>Use this location</Text></TouchableOpacity>
   </>
-  return <MapSheet visible={visible} onClose={onClose} title="Choose location" footer={footer}>
-      {mapFailed ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}><Text style={[ui.muted, { textAlign: 'center', lineHeight: 21 }]}>{readOnly ? 'The map could not load. Check your connection and try again.' : 'The map could not load. Check your connection and try again. A map pin is optional.'}</Text><TouchableOpacity style={[ui.outline, { marginTop: 16 }]} onPress={() => { setMapFailed(false); setError(''); setMapVersion(v => v + 1) }}><Text style={{ color: C.green, fontWeight: '700' }}>Retry map</Text></TouchableOpacity></View> : <WebView key={mapVersion} originWhitelist={['*']} source={{ html }} applicationNameForUserAgent="FoundIT/1.0" onError={() => setMapFailed(true)} onHttpError={() => setMapFailed(true)} onMessage={event => { try { const p = JSON.parse(event.nativeEvent.data); if (p.mapError) setMapFailed(true); else if (p.outside || !isInsideCampus(p.latitude, p.longitude)) setError('Choose a point inside the campus outline.'); else { setPoint(p); setError('') } } catch { setError('Could not select that location. Please try again.') } }} />}
+  return <MapSheet visible={visible} onClose={onClose} title="Pin the location" footer={footer}>
+      {mapFailed ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}><Text style={[ui.muted, { textAlign: 'center', lineHeight: 21 }]}>The map could not load. Check your connection and try again. A pin is required to post.</Text><TouchableOpacity style={[ui.outline, { marginTop: 16 }]} onPress={() => { setMapFailed(false); setError(''); setMapVersion(v => v + 1) }}><Text style={{ color: C.green, fontWeight: '700' }}>Retry map</Text></TouchableOpacity></View> : <WebView key={mapVersion} originWhitelist={['*']} source={{ html }} applicationNameForUserAgent="FoundIT/1.0" onError={() => setMapFailed(true)} onHttpError={() => setMapFailed(true)} onMessage={event => { try { const p = JSON.parse(event.nativeEvent.data); if (p.mapError) setMapFailed(true); else if (p.outside || !isInsideCampus(p.latitude, p.longitude)) setError('Choose a point inside the campus outline.'); else { setPoint({ latitude: p.latitude, longitude: p.longitude }); setError('') } } catch { setError('Could not select that location. Please try again.') } }} />}
   </MapSheet>
 }

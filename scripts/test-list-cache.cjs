@@ -12,7 +12,7 @@ async function main() {
     const revision = () => scalar(db, 'select public.get_list_cache_revision()')
     const before = await revision()
     assert.equal(await revision(), before)
-    const post = await scalar(db, "insert into public.posts(type,item,contact,messenger,location,description) values ('found','Wallet','09111111111','Poster','Campus','Wallet') returning id")
+    const post = await scalar(db, "insert into public.posts(type,item,contact,messenger,location,description,latitude,longitude) values ('found','Wallet','09111111111','Poster','Campus','Wallet',14.2005,120.882) returning id")
     const afterInsert = await revision(); assert.notEqual(afterInsert, before)
     await db.exec('begin')
     await db.query("update public.posts set item='Rolled back' where id=$1", [post])

@@ -6,6 +6,14 @@
 
 begin;
 
+do $$ begin
+  if to_regclass('public.posts') is not null then execute 'drop trigger if exists set_post_location on public.posts'; end if;
+end $$;
+drop function if exists private.set_post_location();
+drop function if exists public.describe_campus_location(double precision,double precision);
+drop function if exists private.campus_location_label(double precision,double precision);
+drop function if exists private.campus_xy(double precision,double precision);
+drop table if exists private.campus_places;
 drop function if exists public.list_my_conversations(integer,integer);
 drop function if exists public.get_admin_cache_revision();
 drop function if exists public.get_list_cache_revision();

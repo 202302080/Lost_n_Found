@@ -15,6 +15,7 @@ import { uploadImage, removeImage } from '../lib/data'
 import { supabase } from '../lib/supabase'
 import { useUser } from '../hooks/useUser'
 import { errorMessage } from '../lib/errors'
+import { formatCoordinates, useCampusPlace } from '../lib/campusPlace'
 import { useToast } from './Toast'
 import { useTabletLayout } from '../lib/tabletLayout'
 import { usePostActions } from '../contexts/PostActionsContext'
@@ -29,8 +30,10 @@ export default function PostForm({ initial = null, initialType = 'lost', showBac
   const L = useTabletLayout({ maxWidth: width >= 1000 && width > height ? 1180 : 868 })
   const column = L.wide ? { flex: 1, minWidth: 0 } : null
   const router = useRouter(); const insets = useSafeAreaInsets(); const { user, notifyPostsChanged } = useUser(); const toast = useToast()
-  const [type, setType] = useState(initial?.type || initialType); const [item, setItem] = useState(initial?.item || ''); const [location, setLocation] = useState(initial?.location || ''); const [description, setDescription] = useState(initial?.description || '')
+  const [type, setType] = useState(initial?.type || initialType); const [item, setItem] = useState(initial?.item || ''); const [detail, setDetail] = useState(initial?.location_detail || ''); const [description, setDescription] = useState(initial?.description || '')
   const [point, setPoint] = useState(initial?.latitude != null ? { latitude: initial.latitude, longitude: initial.longitude } : null)
+  // The location name is set by the server from the pin, so it always matches it.
+  const place = useCampusPlace(point)
   const initialPaths = initial?.imagePaths || (initial?.image_path ? [initial.image_path] : [])
   const [photos, setPhotos] = useState(() => initialPaths.map((path, index) => ({ path, uri: initial?.imageUrls?.[index] || (index === 0 ? initial?.imageUrl : null) })))
   const [mapOpen, setMapOpen] = useState(false); const [previewIndex, setPreviewIndex] = useState(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
@@ -42,7 +45,7 @@ export default function PostForm({ initial = null, initialType = 'lost', showBac
   const emptySlots = Math.max(0, 3 - photos.length - (photos.length < MAX_PHOTOS ? 1 : 0))
   const fail = message => { setError(message); toast(message, 'error') }
   const goBack = () => (initial || showBack) && router.canGoBack() ? router.back() : router.navigate(backHref)
-  const hasChanges = type !== (initial?.type || initialType) || item !== (initial?.item || '') || location !== (initial?.location || '') || description !== (initial?.description || '') || (point?.latitude ?? null) !== (initial?.latitude ?? null) || (point?.longitude ?? null) !== (initial?.longitude ?? null) || photos.length !== initialPaths.length || photos.some((photo, index) => photo.path !== initialPaths[index])
+  const hasChanges = type !== (initial?.type || initialType) || item !== (initial?.item || '') || detail !== (initial?.location_detail || '') || description !== (initial?.description || '') || (point?.latitude ?? null) !== (initial?.latitude ?? null) || (point?.longitude ?? null) !== (initial?.longitude ?? null) || photos.length !== initialPaths.length || photos.some((photo, index) => photo.path !== initialPaths[index])
   useFocusEffect(useCallback(() => {
     if (initial) return
     setPostActionsVisible(hasChanges || busy)
@@ -50,7 +53,7 @@ export default function PostForm({ initial = null, initialType = 'lost', showBac
   }, [initial, hasChanges, busy, setPostActionsVisible]))
   function cancel() {
     if (busy) return
-    setType(initial?.type || initialType); setItem(initial?.item || ''); setLocation(initial?.location || ''); setDescription(initial?.description || '')
+    setType(initial?.type || initialType); setItem(initial?.item || ''); setDetail(initial?.location_detail || ''); setDescription(initial?.description || '')
     setPoint(initial?.latitude != null ? { latitude: initial.latitude, longitude: initial.longitude } : null)
     setPhotos(initialPaths.map((path, index) => ({ path, uri: initial?.imageUrls?.[index] || (index === 0 ? initial?.imageUrl : null) })))
     setError(''); setPhotoSourceOpen(false); goBack()
@@ -95,7 +98,8 @@ export default function PostForm({ initial = null, initialType = 'lost', showBac
   }
   async function save() {
     setError('')
-    if (![item, location, description].every(value => value.trim())) return fail('Please fill in all required fields.')
+    if (![item, description].every(value => value.trim())) return fail('Please fill in all required fields.')
+    if (!point) return fail(`Pin where the item was ${type === 'found' ? 'found' : 'lost'} on the campus map.`)
     setBusy(true); const uploaded = []; let writeStarted = false
     try {
       let profileContact = null
@@ -110,12 +114,12 @@ export default function PostForm({ initial = null, initialType = 'lost', showBac
         if (photo.path) paths.push(photo.path)
         else { const path = await uploadImage('post-images', user.id, photo.asset); uploaded.push(path); paths.push(path) }
       }
-      const payload = { type, item: item.trim(), location: location.trim(), description: description.trim(), ...(profileContact || {}), latitude: point?.latitude ?? null, longitude: point?.longitude ?? null, image_paths: paths, image_path: paths[0] || null }
+      const payload = { type, item: item.trim(), location: place.name || 'CvSU Indang campus', location_detail: detail.trim() || null, description: description.trim(), ...(profileContact || {}), latitude: point?.latitude ?? null, longitude: point?.longitude ?? null, image_paths: paths, image_path: paths[0] || null }
       const request = initial ? supabase.from('posts').update(payload).eq('id', initial.id) : supabase.from('posts').insert(payload)
       writeStarted = true
       const { error: err } = await request.select('id').single(); if (err) throw err
       await Promise.all(initialPaths.filter(path => !paths.includes(path)).map(path => removeImage('post-images', path)))
-      setItem(''); setLocation(''); setDescription(''); setPoint(null); setPhotos([]); setType('lost'); notifyPostsChanged(); router.replace(doneHref); toast(initial ? 'Post updated.' : 'Post published.')
+      setItem(''); setDetail(''); setDescription(''); setPoint(null); setPhotos([]); setType('lost'); notifyPostsChanged(); router.replace(doneHref); toast(initial ? 'Post updated.' : 'Post published.')
     } catch (err) {
       if (!writeStarted) await Promise.all(uploaded.map(path => removeImage('post-images', path)))
       else if (uploaded.length) console.warn('Post photos may need cleanup after an uncertain save.')
@@ -149,8 +153,21 @@ export default function PostForm({ initial = null, initialType = 'lost', showBac
       <View style={{ marginTop: L.wide ? 0 : 26, marginBottom: 4 }}><Text accessibilityRole="header" style={[ui.heading, { fontSize: 17 }]}>Item details</Text><Text style={[ui.muted, { fontSize: 13, lineHeight: 19, marginTop: 4 }]}>Fields marked * are required.</Text></View>
       <Text style={ui.label}>Item <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={ui.input} value={item} onChangeText={setItem} accessibilityLabel="Item, required" maxLength={160} placeholder="e.g., Wallet, ID, umbrella" />
       <Text style={ui.label}>Description <Text style={{ color: '#b42318' }}>*</Text></Text><TextInput style={[ui.input, { minHeight: 80, textAlignVertical: 'top' }]} multiline accessibilityLabel="Description, required" value={description} onChangeText={setDescription} maxLength={4000} placeholder="Brief details" />
-      <Text style={ui.label}>Location <Text style={{ color: '#b42318' }}>*</Text></Text><View style={[ui.row, { gap: 8 }]}><TextInput style={[ui.input, { flex: 1, minWidth: 0 }]} value={location} onChangeText={setLocation} accessibilityLabel="Location, required" maxLength={200} placeholder="e.g., Main Building" /><TouchableOpacity onPress={() => setMapOpen(true)} accessibilityRole="button" accessibilityLabel={point ? 'Map pin added' : 'Add optional map pin'} accessibilityHint={point ? 'Opens the map to change or remove the pin.' : 'Opens the map to choose a location.'} accessibilityState={{ selected: !!point }} style={[ui.outline, { width: 48, minHeight: 48, paddingHorizontal: 0, backgroundColor: point ? C.green : C.sage, borderColor: point ? C.green : C.sage }]}><MaterialCommunityIcons name={point ? 'map-marker' : 'map-marker-outline'} size={22} color={point ? 'white' : C.green} />{point && <View style={{ position: 'absolute', right: 3, top: 3, width: 15, height: 15, borderRadius: 8, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="checkmark" size={12} color={C.green} /></View>}</TouchableOpacity></View>
-      {!point && <Text style={[ui.muted, { fontSize: 12, marginTop: 6 }]}>Map pin is optional.</Text>}
+      <Text style={ui.label}>Location <Text style={{ color: '#b42318' }}>*</Text></Text>
+      {point ? <View style={[ui.row, { gap: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }]}>
+        <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.sage, alignItems: 'center', justifyContent: 'center' }}><MaterialCommunityIcons name="map-marker" size={22} color={C.green} /></View>
+        <View style={{ flex: 1, minWidth: 0 }} accessible accessibilityLabel={`Pinned location: ${place.loading ? 'finding the place' : place.name || 'campus'}, ${formatCoordinates(point)}`}>
+          <Text style={{ color: C.text, fontWeight: '700' }} numberOfLines={2}>{place.loading ? 'Finding the place…' : place.name || 'Pinned location'}</Text>
+          <Text style={[ui.muted, { fontSize: 12, marginTop: 2 }]}>{formatCoordinates(point)}</Text>
+        </View>
+        <TouchableOpacity onPress={() => setMapOpen(true)} accessibilityRole="button" accessibilityLabel="Change pin" accessibilityHint="Opens the campus map to move the pin." style={[ui.outline, { minHeight: 44, paddingHorizontal: 14 }]}><Text style={{ color: C.green, fontWeight: '700' }}>Change</Text></TouchableOpacity>
+      </View> : <TouchableOpacity onPress={() => setMapOpen(true)} accessibilityRole="button" accessibilityLabel="Pin location on campus map, required" style={{ minHeight: 64, borderRadius: 14, borderWidth: 1, borderStyle: 'dashed', borderColor: '#a6baa8', backgroundColor: C.sage, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14 }}>
+        <MaterialCommunityIcons name="map-marker-plus-outline" size={22} color={C.green} /><Text style={{ color: C.green, fontWeight: '700' }}>Pin location on campus map</Text>
+      </TouchableOpacity>}
+      {!!place.error && <Text style={[ui.error, { marginTop: 6 }]}>{place.error}</Text>}
+      <Text style={[ui.muted, { fontSize: 12, marginTop: 6, lineHeight: 17 }]}>{!point && initial?.location ? `Previously entered as “${initial.location}”. Pin it on the map to save changes; the name will then come from your pin.` : 'The location name is set from your pin and can’t be typed.'}</Text>
+      <Text style={ui.label}>Location details <Text style={[ui.muted, { fontWeight: '400' }]}>(optional)</Text></Text>
+      <TextInput style={ui.input} value={detail} onChangeText={value => setDetail(value.slice(0, 120))} accessibilityLabel="Location details, optional" maxLength={120} placeholder="e.g., 2nd floor, Room 204" />
       </View></View>
     </KeyboardAwareScrollView>
     {(hasChanges || busy) && <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} style={{ borderTopWidth: 1, borderTopColor: '#e9e5df', backgroundColor: C.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: keyboardOpen ? 10 : footerBottomPadding(insets.bottom) }}>
